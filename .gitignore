@@ -1,0 +1,6 @@
+node_modules/
+.t3-cv-state/
+.t3-qp-state/
+*.log
+.DS_Store
+Thumbs.db

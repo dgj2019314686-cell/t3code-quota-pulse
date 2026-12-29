@@ -1,0 +1,29 @@
+{
+  "name": "t3code-quota-pulse",
+  "version": "1.0.0",
+  "description": "Zero-intrusion 5-hour & weekly (7-day) model quota HUD and Sidecar monitor for T3 Code",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "t3code-quota-pulse": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/cli.mjs",
+    "start:open": "node ./bin/cli.mjs --open",
+    "start:bar": "node ./bin/cli.mjs --open --bar",
+    "check": "node ./src/check.mjs",
+    "test": "node --test ./tests/*.test.mjs"
+  },
+  "keywords": [
+    "t3code",
+    "antigravity",
+    "quota",
+    "monitor",
+    "dashboard",
+    "sidecar",
+    "telemetry"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
