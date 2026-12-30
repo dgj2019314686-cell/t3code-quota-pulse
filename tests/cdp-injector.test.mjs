@@ -5,7 +5,7 @@ import test from 'node:test';
 import { CdpHudBridge, isLoopbackUrl, isTargetT3Page } from '../src/cdp-injector.mjs';
 import { buildInAppHudScript, HUD_PAYLOAD_VERSION } from '../src/hud-payload.mjs';
 
-test('buildInAppHudScript generates syntactically valid JavaScript', () => {
+test('buildInAppHudScript generates syntactically valid bilingual JavaScript defaulting to English', () => {
   const code = buildInAppHudScript({ sidecarOrigin: 'http://127.0.0.1:4733' });
   assert.ok(code.includes(HUD_PAYLOAD_VERSION));
   assert.ok(code.includes('-webkit-app-region:no-drag'));
@@ -13,6 +13,10 @@ test('buildInAppHudScript generates syntactically valid JavaScript', () => {
   assert.ok(code.includes('capsuleRight'));
   assert.ok(code.includes('qb-resize-bar'));
   assert.ok(code.includes('resize-grip'));
+  assert.ok(code.includes("lang: 'en'"));
+  assert.ok(code.includes('Model Quota Board'));
+  assert.ok(code.includes('模型额度看板'));
+  assert.ok(code.includes("type: 'setLang'"));
   // Syntax check via Function constructor (does not execute)
   assert.doesNotThrow(() => new Function(code));
 });
@@ -209,7 +213,7 @@ test('CdpHudBridge attaches to mock CDP target, injects HUD, pushes payload, and
     assert.ok(receivedMethods.includes('Page.addScriptToEvaluateOnNewDocument'));
     assert.ok(receivedMethods.filter((m) => m === 'Runtime.evaluate').length >= 2);
 
-    // Simulate user clicking "toggleDemo" inside the injected T3 Code HUD
+    // Simulate user clicking "toggleDemo" and switching language inside the injected T3 Code HUD
     sendWsTextFrame(
       wsSocket,
       JSON.stringify({
@@ -217,9 +221,18 @@ test('CdpHudBridge attaches to mock CDP target, injects HUD, pushes payload, and
         params: { name: '__t3qpBridge', payload: JSON.stringify({ type: 'toggleDemo' }) }
       })
     );
-    await new Promise((r) => setTimeout(r, 80));
-    assert.equal(receivedActions.length, 1);
+    sendWsTextFrame(
+      wsSocket,
+      JSON.stringify({
+        method: 'Runtime.bindingCalled',
+        params: { name: '__t3qpBridge', payload: JSON.stringify({ type: 'setLang', lang: 'zh' }) }
+      })
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(receivedActions.length, 2);
     assert.equal(receivedActions[0].type, 'toggleDemo');
+    assert.equal(receivedActions[1].type, 'setLang');
+    assert.equal(receivedActions[1].lang, 'zh');
   } finally {
     bridge.stop();
     try { wsSocket?.destroy(); } catch {}

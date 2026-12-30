@@ -26,28 +26,39 @@ test('computeWindowPace maps 3-tier healthLevel (safe=green, warn=orange, danger
   const weeklyReset = new Date(now + Math.round(SEVEN_DAY_MS * 0.67)).toISOString();
   const safeSurplus = computeWindowPace(0.86, weeklyReset, SEVEN_DAY_MS, now);
   assert.equal(safeSurplus.healthLevel, 'safe');
-  assert.match(safeSurplus.paceLabel, /^宽裕 \+/);
+  assert.equal(safeSurplus.paceKind, 'surplus');
+  assert.match(safeSurplus.paceLabel, /^Surplus \+/);
+  assert.match(safeSurplus.paceLabelZh, /^宽裕 \+/);
 
   // Safe green: 44% left with 45% time left -> -1% balanced
   const fiveHourReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.45)).toISOString();
   const safeBalanced = computeWindowPace(0.44, fiveHourReset, FIVE_HOUR_MS, now);
   assert.equal(safeBalanced.healthLevel, 'safe');
+  assert.equal(safeBalanced.paceKind, 'balanced');
+  assert.match(safeBalanced.paceLabel, /^Balanced/);
 
   // Slightly unhealthy orange: 30% left with 40% time left (-10% fast)
   const warnReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.4)).toISOString();
   const warnFast = computeWindowPace(0.3, warnReset, FIVE_HOUR_MS, now);
   assert.equal(warnFast.healthLevel, 'warn');
-  assert.match(warnFast.paceLabel, /^偏快 -/);
+  assert.equal(warnFast.paceKind, 'fast');
+  assert.match(warnFast.paceLabel, /^Fast -/);
+  assert.match(warnFast.paceLabelZh, /^偏快 -/);
 
   // Danger red: >20% overburn (40% left with 70% time left -> -30%)
   const overburnReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.7)).toISOString();
   const dangerOverburn = computeWindowPace(0.4, overburnReset, FIVE_HOUR_MS, now);
   assert.equal(dangerOverburn.healthLevel, 'danger');
-  assert.match(dangerOverburn.paceLabel, /^超耗 -/);
+  assert.equal(dangerOverburn.paceKind, 'overburn');
+  assert.match(dangerOverburn.paceLabel, /^Overburn -/);
+  assert.match(dangerOverburn.paceLabelZh, /^超耗 -/);
 
   // Danger red: <= 15% remaining
   const dangerLow = computeWindowPace(0.12, fiveHourReset, FIVE_HOUR_MS, now);
   assert.equal(dangerLow.healthLevel, 'danger');
+  assert.equal(dangerLow.paceKind, 'danger');
+  assert.equal(dangerLow.paceLabel, 'Critical 12%');
+  assert.equal(dangerLow.paceLabelZh, '危险 12%');
 });
 
 test('normalizeQuotaPayloadFromAgyJson parses official command.data.groups[].buckets[] format', () => {
@@ -99,7 +110,8 @@ test('normalizeQuotaPayloadFromAgyJson parses official command.data.groups[].buc
   assert.equal(out.pools[0].models.length, 3);
   assert.equal(out.pools[0].models[0].name, 'Gemini Neon');
   assert.equal(out.pools[1].fiveHour.remainingPct, 100);
-  assert.equal(out.pools[1].weekly.paceLabel, '满额 100%');
+  assert.equal(out.pools[1].weekly.paceLabel, 'Full 100%');
+  assert.equal(out.pools[1].weekly.paceLabelZh, '满额 100%');
 });
 
 test('normalizeQuotaPayloadFromAgyJson parses flat window row format', () => {
@@ -147,11 +159,13 @@ test('normalizeQuotaPayloadFromAgyJson parses pools array with usedFraction inve
   assert.equal(out.pools[0].weekly.remainingPct, 90);
 });
 
-test('buildDemoQuotaSnapshot returns two valid pools with non-null windows', () => {
+test('buildDemoQuotaSnapshot returns two valid pools with bilingual messages', () => {
   const demo = buildDemoQuotaSnapshot();
   assert.equal(demo.isDemo, true);
   assert.equal(demo.pools.length, 2);
   assert.equal(demo.pools[0].fiveHour.remainingPct, 44);
   assert.equal(demo.pools[0].weekly.remainingPct, 86);
   assert.equal(demo.pools[0].weekly.healthLevel, 'safe');
+  assert.match(demo.statusMessage, /Demo preview/i);
+  assert.match(demo.statusMessageZh, /演示预览/);
 });

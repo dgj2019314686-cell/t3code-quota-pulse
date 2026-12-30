@@ -53,7 +53,9 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
   let paceDeltaPct = null;
   let healthLevel = 'unknown';
   let paceStatus = 'unknown';
-  let paceLabel = '待同步';
+  let paceKind = 'pending';
+  let paceLabelEn = 'Pending';
+  let paceLabelZh = '待同步';
 
   if (remainingPct !== null) {
     if (hasReset && windowMs > 0) {
@@ -68,45 +70,72 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
       if (remainingPct <= 0) {
         healthLevel = 'danger';
         paceStatus = 'critical';
-        paceLabel = '已耗尽';
+        paceKind = 'exhausted';
+        paceLabelEn = 'Exhausted';
+        paceLabelZh = '已耗尽';
       } else if (remainingPct <= 15) {
         healthLevel = 'danger';
         paceStatus = 'critical';
-        paceLabel = `危险 ${remainingPct}%`;
+        paceKind = 'danger';
+        paceLabelEn = `Critical ${remainingPct}%`;
+        paceLabelZh = `危险 ${remainingPct}%`;
       } else if (!suppressEarlyWeeklyWarn && paceDeltaPct < -20) {
         healthLevel = 'danger';
         paceStatus = 'critical';
-        paceLabel = `超耗 ${paceDeltaPct}%`;
+        paceKind = 'overburn';
+        paceLabelEn = `Overburn ${paceDeltaPct}%`;
+        paceLabelZh = `超耗 ${paceDeltaPct}%`;
       } else if (remainingPct <= 35 || (!suppressEarlyWeeklyWarn && paceDeltaPct < -4)) {
         healthLevel = 'warn';
         paceStatus = 'tight';
-        paceLabel = paceDeltaPct < -4 ? `偏快 ${paceDeltaPct}%` : `偏低 ${remainingPct}%`;
+        if (paceDeltaPct < -4) {
+          paceKind = 'fast';
+          paceLabelEn = `Fast ${paceDeltaPct}%`;
+          paceLabelZh = `偏快 ${paceDeltaPct}%`;
+        } else {
+          paceKind = 'low';
+          paceLabelEn = `Low ${remainingPct}%`;
+          paceLabelZh = `偏低 ${remainingPct}%`;
+        }
       } else if (paceDeltaPct >= 10) {
         healthLevel = 'safe';
         paceStatus = 'generous';
-        paceLabel = `宽裕 +${paceDeltaPct}%`;
+        paceKind = 'surplus';
+        paceLabelEn = `Surplus +${paceDeltaPct}%`;
+        paceLabelZh = `宽裕 +${paceDeltaPct}%`;
       } else {
         healthLevel = 'safe';
         paceStatus = 'balanced';
-        paceLabel = paceDeltaPct === 0 ? '均衡' : `均衡 ${paceDeltaPct > 0 ? '+' : ''}${paceDeltaPct}%`;
+        paceKind = 'balanced';
+        const signed = paceDeltaPct === 0 ? '' : ` ${paceDeltaPct > 0 ? '+' : ''}${paceDeltaPct}%`;
+        paceLabelEn = `Balanced${signed}`;
+        paceLabelZh = `均衡${signed}`;
       }
     } else {
       if (remainingPct <= 15) {
         healthLevel = 'danger';
         paceStatus = 'critical';
-        paceLabel = remainingPct <= 0 ? '已耗尽' : `危险 ${remainingPct}%`;
+        paceKind = remainingPct <= 0 ? 'exhausted' : 'danger';
+        paceLabelEn = remainingPct <= 0 ? 'Exhausted' : `Critical ${remainingPct}%`;
+        paceLabelZh = remainingPct <= 0 ? '已耗尽' : `危险 ${remainingPct}%`;
       } else if (remainingPct <= 35) {
         healthLevel = 'warn';
         paceStatus = 'tight';
-        paceLabel = `偏低 ${remainingPct}%`;
+        paceKind = 'low';
+        paceLabelEn = `Low ${remainingPct}%`;
+        paceLabelZh = `偏低 ${remainingPct}%`;
       } else if (remainingPct >= 100) {
         healthLevel = 'safe';
         paceStatus = 'generous';
-        paceLabel = '满额 100%';
+        paceKind = 'full';
+        paceLabelEn = 'Full 100%';
+        paceLabelZh = '满额 100%';
       } else {
         healthLevel = 'safe';
         paceStatus = 'generous';
-        paceLabel = `安全 ${remainingPct}%`;
+        paceKind = 'safe';
+        paceLabelEn = `Safe ${remainingPct}%`;
+        paceLabelZh = `安全 ${remainingPct}%`;
       }
     }
   }
@@ -120,7 +149,10 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
     paceDeltaPct,
     healthLevel,
     paceStatus,
-    paceLabel
+    paceKind,
+    paceLabel: paceLabelEn,
+    paceLabelEn,
+    paceLabelZh
   };
 }
 
@@ -450,7 +482,8 @@ export function buildDemoQuotaSnapshot(nowMs = Date.now()) {
     source: 'demo_preview',
     isDemo: true,
     status: 'demo',
-    statusMessage: '当前为演示预览数据。在终端运行 `agy login` 后关闭预览即可读取真实 5 小时与一周剩余额度。',
+    statusMessage: 'Demo preview data. Run `agy login` in your terminal and exit demo mode to read live 5-hour & weekly quotas.',
+    statusMessageZh: '当前为演示预览数据。在终端运行 `agy login` 后关闭预览即可读取真实 5 小时与一周剩余额度。',
     updatedAt: new Date(nowMs).toISOString(),
     planName: 'Google AI Pro',
     accountEmail: 'demo@example.com',
@@ -567,6 +600,8 @@ export class QuotaAdapter {
           isDemo: false,
           status: 'auth_required',
           statusMessage:
+            'Antigravity CLI (`agy`) is not signed in. Run `agy login` once in your terminal, then click Refresh to sync live 5H / 7D quotas.',
+          statusMessageZh:
             '当前命令行 `agy` 尚未登录。在终端运行一次 `agy login` 后点击刷新即可同步真实 5H / 7D 额度。',
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
@@ -596,7 +631,8 @@ export class QuotaAdapter {
             source: 'agy_cli',
             isDemo: false,
             status: 'ok',
-            statusMessage: '已通过官方 agy usage --json 同步实时 5H / 7D 剩余额度',
+            statusMessage: 'Synced live 5H / 7D remaining quotas via official `agy usage --json`.',
+            statusMessageZh: '已通过官方 agy usage --json 同步实时 5H / 7D 剩余额度',
             agyBinary: agyBin,
             updatedAt: new Date(nowMs).toISOString(),
             ...normalized,
@@ -607,7 +643,9 @@ export class QuotaAdapter {
             source: 'agy_cli',
             isDemo: false,
             status: 'unparsed',
-            statusMessage: '已收到 `agy usage --json` 响应，但未解析出额度池（可在设置中查看原始 JSON）',
+            statusMessage:
+              'Received `agy usage --json` output, but no quota pools were parsed (inspect raw JSON in Settings).',
+            statusMessageZh: '已收到 `agy usage --json` 响应，但未解析出额度池（可在设置中查看原始 JSON）',
             agyBinary: agyBin,
             updatedAt: new Date(nowMs).toISOString(),
             planName: normalized?.planName || null,
@@ -625,6 +663,8 @@ export class QuotaAdapter {
           isDemo: false,
           status: 'auth_required',
           statusMessage:
+            'Antigravity CLI (`agy`) is not signed in. Run `agy login` in your terminal to authenticate, then click Refresh.',
+          statusMessageZh:
             '当前命令行 `agy` 尚未登录。在终端运行一次 `agy login` 完成授权，回来点「刷新」即可查看真实的 5 小时和一周剩余额度。',
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
@@ -633,11 +673,14 @@ export class QuotaAdapter {
           pools: []
         };
       } else {
+        const errDetail = String(err?.message || err).slice(0, 220);
         result = {
           source: 'agy_cli',
           isDemo: false,
           status: 'error',
-          statusMessage: `调用 agy usage --json 失败：${String(err?.message || err).slice(0, 220)}`,
+          statusErrorDetail: errDetail,
+          statusMessage: `Failed to run \`agy usage --json\`: ${errDetail}`,
+          statusMessageZh: `调用 agy usage --json 失败：${errDetail}`,
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
           planName: null,

@@ -18,8 +18,13 @@ const SETTINGS_PATH = path.join(STATE_DIR, 'settings.json');
 const DEFAULT_SETTINGS = {
   refreshIntervalSec: 300,
   agyDataDir: process.env.T3_QP_AGY_DATA_DIR || '',
-  quotaDemoPreview: false
+  quotaDemoPreview: false,
+  language: 'en'
 };
+
+function normalizeLang(v, fallback = 'en') {
+  return v === 'zh' ? 'zh' : v === 'en' ? 'en' : fallback;
+}
 
 function loadSettings() {
   try {
@@ -28,7 +33,8 @@ function loadSettings() {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
-        refreshIntervalSec: Math.max(120, Math.min(1800, Number(parsed?.refreshIntervalSec) || 300))
+        refreshIntervalSec: Math.max(120, Math.min(1800, Number(parsed?.refreshIntervalSec) || 300)),
+        language: normalizeLang(parsed?.language, DEFAULT_SETTINGS.language)
       };
     }
   } catch {
@@ -49,7 +55,8 @@ function saveSettings(patch) {
     quotaDemoPreview:
       typeof patch?.quotaDemoPreview === 'boolean'
         ? patch.quotaDemoPreview
-        : current.quotaDemoPreview
+        : current.quotaDemoPreview,
+    language: normalizeLang(patch?.language, current.language)
   };
   fs.mkdirSync(STATE_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2), 'utf8');
@@ -259,10 +266,19 @@ export function createAppServer({
   }
 
   function applySettingsUpdate(patch) {
+    const prev = settings;
     settings = saveSettings(patch);
-    quotaAdapter.invalidate();
+    const dataChanged =
+      settings.refreshIntervalSec !== prev.refreshIntervalSec ||
+      settings.agyDataDir !== prev.agyDataDir ||
+      settings.quotaDemoPreview !== prev.quotaDemoPreview;
+    if (dataChanged) {
+      quotaAdapter.invalidate();
+    }
     if (cdpBridge) {
-      cdpBridge.broadcastLatest({ forceQuota: true, bypassCooldown: true }).catch(() => {});
+      cdpBridge
+        .broadcastLatest({ forceQuota: dataChanged, bypassCooldown: dataChanged })
+        .catch(() => {});
     }
     return settings;
   }
@@ -280,6 +296,8 @@ export function createAppServer({
         } else if (msg.type === 'recheck') {
           settings = saveSettings({ quotaDemoPreview: false });
           quotaAdapter.invalidate();
+        } else if (msg.type === 'setLang' && (msg.lang === 'en' || msg.lang === 'zh')) {
+          settings = saveSettings({ language: msg.lang });
         } else if (msg.type === 'openFull') {
           openExternalUrl(origin);
         }

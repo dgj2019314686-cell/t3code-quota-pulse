@@ -753,6 +753,12 @@ body.mode-embed .board-container {
   cursor: pointer;
 }
 
+.bi-group {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
 .tri-group {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

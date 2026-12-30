@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,9 +10,11 @@
         if (s === 'light' || s === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = s;
         }
+        var l = localStorage.getItem('t3qp-lang');
+        if (l === 'zh') document.documentElement.lang = 'zh-CN';
       } catch (e) {}
     </script>
-    <title>模型额度看板 · T3 Quota Pulse</title>
+    <title>Model Quota Board · T3 Quota Pulse</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -20,9 +22,9 @@
     <header class="acv-topbar" id="topbar">
       <div class="tb-left">
         <span class="tb-logo" aria-hidden="true">◔</span>
-        <strong class="tb-title">模型额度看板</strong>
-        <span class="plan-badge" id="top-plan-badge">检测中</span>
-        <span class="demo-badge" id="top-demo-badge" hidden>演示预览</span>
+        <strong class="tb-title" data-i18n="boardTitle">Model Quota Board</strong>
+        <span class="plan-badge" id="top-plan-badge">Checking</span>
+        <span class="demo-badge" id="top-demo-badge" data-i18n="demoBadge" hidden>Demo Preview</span>
       </div>
 
       <div class="tb-right">
@@ -34,7 +36,8 @@
           command="toggle-popover"
           aria-controls="bar-popover"
           aria-expanded="false"
-          title="5H / 7D 额度环（迷你条模式下点击展开）"
+          data-i18n-title="capsuleTitle"
+          title="5H / 7D Quota Ring (click to expand in mini-bar mode)"
         >
           <svg class="top-ring" viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
             <circle class="ring-tr" cx="11" cy="11" r="8.5" />
@@ -46,11 +49,12 @@
           </span>
         </button>
 
-        <button type="button" id="btn-mode-bar" class="tb-btn" title="切换迷你条模式 (快捷键 M)">
-          <span id="label-mode-bar">迷你条</span>
+        <button type="button" id="btn-lang" class="tb-btn" title="Switch language (EN / 中文)">中文</button>
+        <button type="button" id="btn-mode-bar" class="tb-btn" data-i18n-title="modeBarTitle" title="Toggle Mini Bar Mode (Shortcut M)">
+          <span id="label-mode-bar">Mini Bar</span>
         </button>
-        <button type="button" id="btn-refresh" class="tb-btn" title="立即刷新 (快捷键 R)">↻ 刷新</button>
-        <button type="button" id="btn-theme" class="tb-btn" title="切换主题（跟随系统 / 浅色 / 深色）" aria-label="切换主题">
+        <button type="button" id="btn-refresh" class="tb-btn" data-i18n="refreshBtn" data-i18n-title="refreshTitle" title="Refresh now (Shortcut R)">↻ Refresh</button>
+        <button type="button" id="btn-theme" class="tb-btn" data-i18n-title="themeTitle" data-i18n-aria="themeAria" title="Switch Theme (System / Light / Dark)" aria-label="Switch Theme">
           <span id="theme-glyph">◐</span>
         </button>
         <button
@@ -59,8 +63,10 @@
           class="tb-btn"
           commandfor="settings-dialog"
           command="show-modal"
-          title="刷新设置与原始诊断"
-          aria-label="打开设置"
+          data-i18n-title="settingsTitle"
+          data-i18n-aria="settingsAria"
+          title="Refresh, Language &amp; Diagnostics"
+          aria-label="Open Settings"
         >
           ⚙
         </button>
@@ -73,10 +79,10 @@
     </main>
 
     <!-- Mini-bar Popover -->
-    <section id="bar-popover" popover="auto" class="bar-popover" aria-label="模型额度看板弹层">
+    <section id="bar-popover" popover="auto" class="bar-popover" data-i18n-aria="popoverAria" aria-label="Model Quota Board Popover">
       <div class="pop-head">
-        <strong>模型额度看板</strong>
-        <button type="button" id="btn-pop-close" class="tb-btn" commandfor="bar-popover" command="hide-popover" aria-label="关闭">✕</button>
+        <strong data-i18n="boardTitle">Model Quota Board</strong>
+        <button type="button" id="btn-pop-close" class="tb-btn" commandfor="bar-popover" command="hide-popover" data-i18n-aria="closeAria" aria-label="Close">✕</button>
       </div>
       <div class="qb-stack" id="pop-board"></div>
     </section>
@@ -84,59 +90,66 @@
     <!-- Settings Dialog -->
     <dialog id="settings-dialog" class="modal-dialog" aria-labelledby="settings-title">
       <div class="dialog-head">
-        <strong id="settings-title">刷新与数据源设置</strong>
-        <button type="button" id="btn-dialog-close" class="tb-btn" commandfor="settings-dialog" command="close" aria-label="关闭">✕</button>
+        <strong id="settings-title" data-i18n="settingsHeading">Settings &amp; Data Source</strong>
+        <button type="button" id="btn-dialog-close" class="tb-btn" commandfor="settings-dialog" command="close" data-i18n-aria="closeAria" aria-label="Close">✕</button>
       </div>
       <form id="settings-form" class="dialog-body">
+        <div class="field">
+          <span data-i18n="languageLabel">Language / 界面语言</span>
+          <div class="bi-group" role="group" aria-label="Language">
+            <button type="button" class="tri-btn" data-lang-set="en">English</button>
+            <button type="button" class="tri-btn" data-lang-set="zh">中文</button>
+          </div>
+        </div>
         <label class="field">
-          <span>低频自动刷新间隔（秒，最低 120 秒防高频轮询风控）</span>
+          <span data-i18n="refreshIntervalLabel">Auto-refresh interval (seconds, minimum 120s to avoid rate limits)</span>
           <input id="input-refresh-sec" type="number" min="120" max="1800" step="30" value="300" />
         </label>
         <label class="field">
-          <span>自定义 <code>ANTIGRAVITY_DATA_DIR</code>（留空使用全局 agy 登录态）</span>
-          <input id="input-agy-dir" type="text" placeholder="一般留空，直接在终端执行 agy login" autocomplete="off" />
+          <span data-i18n-html="agyDirLabelHtml">Custom <code>ANTIGRAVITY_DATA_DIR</code> (leave blank for global agy login)</span>
+          <input id="input-agy-dir" type="text" data-i18n-placeholder="agyDirPlaceholder" placeholder="Usually blank; run `agy login` in terminal" autocomplete="off" />
         </label>
         <label class="field-check">
           <input id="input-demo" type="checkbox" />
-          <span>开启演示预览模式（未登录 agy 时体验看板样式与绿/橙/红状态）</span>
+          <span data-i18n="demoCheckLabel">Enable Demo Preview (try the board &amp; 3-tier health colors before signing in)</span>
         </label>
         <div class="field">
-          <span>自定义看板背景颜色（留空跟随浅色薄荷 / 暗灰深色）</span>
+          <span data-i18n="customBgLabel">Custom board background color (blank follows Light Mint / Dark theme)</span>
           <div class="bg-controls">
             <div class="swatches" id="web-swatches">
-              <button type="button" class="swatch swatch-auto" data-web-bg="" title="默认跟随主题"></button>
-              <button type="button" class="swatch" data-web-bg="#edfbf3" style="background:#edfbf3" title="薄荷浅绿"></button>
-              <button type="button" class="swatch" data-web-bg="#ffffff" style="background:#ffffff" title="纯净白"></button>
-              <button type="button" class="swatch" data-web-bg="#eef6ff" style="background:#eef6ff" title="冰蓝浅"></button>
-              <button type="button" class="swatch" data-web-bg="#181818" style="background:#181818" title="暗灰"></button>
-              <button type="button" class="swatch" data-web-bg="#111827" style="background:#111827" title="深海蓝"></button>
+              <button type="button" class="swatch swatch-auto" data-web-bg="" data-i18n-title="preset0" title="Follow Theme"></button>
+              <button type="button" class="swatch" data-web-bg="#edfbf3" style="background:#edfbf3" data-i18n-title="preset1" title="Mint Light"></button>
+              <button type="button" class="swatch" data-web-bg="#ffffff" style="background:#ffffff" data-i18n-title="preset2" title="Pure White"></button>
+              <button type="button" class="swatch" data-web-bg="#eef6ff" style="background:#eef6ff" data-i18n-title="preset3" title="Ice Blue"></button>
+              <button type="button" class="swatch" data-web-bg="#181818" style="background:#181818" data-i18n-title="preset4" title="Charcoal"></button>
+              <button type="button" class="swatch" data-web-bg="#111827" style="background:#111827" data-i18n-title="preset5" title="Deep Navy"></button>
             </div>
-            <input id="input-web-bg-color" type="color" class="color-pick" value="#edfbf3" title="自选任意背景色" />
+            <input id="input-web-bg-color" type="color" class="color-pick" value="#edfbf3" data-i18n-title="customColorTitle" title="Pick any color" />
           </div>
         </div>
         <div class="field">
-          <div class="range-head"><span>看板宽度</span><strong id="lbl-web-w">500px</strong></div>
+          <div class="range-head"><span data-i18n="boardWidthLabel">Board Width</span><strong id="lbl-web-w">500px</strong></div>
           <input id="input-web-w" type="range" min="380" max="760" step="10" value="500" />
         </div>
         <div class="field">
-          <div class="range-head"><span>顶栏胶囊缩放</span><strong id="lbl-web-scale">100%</strong></div>
+          <div class="range-head"><span data-i18n="capsuleScaleLabel">Header Pill Scale</span><strong id="lbl-web-scale">100%</strong></div>
           <input id="input-web-scale" type="range" min="80" max="135" step="5" value="100" />
         </div>
         <div class="field">
-          <span>外观主题</span>
-          <div class="tri-group" role="group" aria-label="外观主题">
-            <button type="button" class="tri-btn" data-theme-set="system">跟随系统</button>
-            <button type="button" class="tri-btn" data-theme-set="light">浅色薄荷</button>
-            <button type="button" class="tri-btn" data-theme-set="dark">暗灰深色</button>
+          <span data-i18n="themeLabel">Appearance Theme</span>
+          <div class="tri-group" role="group" data-i18n-aria="themeLabel" aria-label="Appearance Theme">
+            <button type="button" class="tri-btn" data-theme-set="system" data-i18n="themeSystem">System</button>
+            <button type="button" class="tri-btn" data-theme-set="light" data-i18n="themeLight">Light Mint</button>
+            <button type="button" class="tri-btn" data-theme-set="dark" data-i18n="themeDark">Dark Slate</button>
           </div>
         </div>
         <details class="diag-box">
-          <summary>查看官方 <code>agy usage --json</code> 原始返回</summary>
-          <pre id="diag-pre" class="diag-pre">暂无数据</pre>
+          <summary data-i18n-html="diagSummaryHtml">Inspect raw <code>agy usage --json</code> output</summary>
+          <pre id="diag-pre" class="diag-pre">No data</pre>
         </details>
         <div class="dialog-foot">
-          <button type="button" class="tb-btn" commandfor="settings-dialog" command="close">取消</button>
-          <button type="submit" class="tb-btn primary">保存并刷新</button>
+          <button type="button" class="tb-btn" commandfor="settings-dialog" command="close" data-i18n="cancelBtn">Cancel</button>
+          <button type="submit" class="tb-btn primary" data-i18n="saveRefreshBtn">Save &amp; Refresh</button>
         </div>
       </form>
     </dialog>

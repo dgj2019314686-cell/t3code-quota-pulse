@@ -7,9 +7,181 @@ if (!('commandForElement' in HTMLButtonElement.prototype)) {
 
 const TOP_RING_C = 2 * Math.PI * 8.5;
 const MINI_RING_C = 2 * Math.PI * 6.4;
+const LANG_KEY = 't3qp-lang';
 const params = new URLSearchParams(window.location.search);
 
+const I18N = {
+  en: {
+    pageTitle: 'Model Quota Board · T3 Quota Pulse',
+    boardTitle: 'Model Quota Board',
+    checking: 'Checking',
+    demoBadge: 'Demo Preview',
+    capsuleTitle: '5H / 7D Quota Ring (click to expand in mini-bar mode)',
+    langSwitchBtn: '中文',
+    langSwitchTitle: 'Switch to Chinese (中文)',
+    modeBarTitle: 'Toggle Mini Bar Mode (Shortcut M)',
+    modeMiniBar: 'Mini Bar',
+    modeFullBoard: 'Full Board',
+    refreshBtn: '↻ Refresh',
+    refreshTitle: 'Refresh now (Shortcut R)',
+    themeTitle: 'Switch Theme (System / Light / Dark)',
+    themeAria: 'Switch Theme',
+    settingsTitle: 'Refresh, Language & Diagnostics',
+    settingsAria: 'Open Settings',
+    popoverAria: 'Model Quota Board Popover',
+    closeAria: 'Close',
+    settingsHeading: 'Settings & Data Source',
+    languageLabel: 'Language / 界面语言',
+    refreshIntervalLabel: 'Auto-refresh interval (seconds, minimum 120s to avoid rate limits)',
+    agyDirLabelHtml: 'Custom <code>ANTIGRAVITY_DATA_DIR</code> (leave blank for global agy login)',
+    agyDirPlaceholder: 'Usually blank; run `agy login` in terminal',
+    demoCheckLabel: 'Enable Demo Preview (try the board & 3-tier health colors before signing in)',
+    customBgLabel: 'Custom board background color (blank follows Light Mint / Dark theme)',
+    preset0: 'Follow Theme',
+    preset1: 'Mint Light',
+    preset2: 'Pure White',
+    preset3: 'Ice Blue',
+    preset4: 'Charcoal',
+    preset5: 'Deep Navy',
+    customColorTitle: 'Pick any color',
+    boardWidthLabel: 'Board Width',
+    capsuleScaleLabel: 'Header Pill Scale',
+    themeLabel: 'Appearance Theme',
+    themeSystem: 'System',
+    themeLight: 'Light Mint',
+    themeDark: 'Dark Slate',
+    diagSummaryHtml: 'Inspect raw <code>agy usage --json</code> output',
+    cancelBtn: 'Cancel',
+    saveRefreshBtn: 'Save & Refresh',
+    notSignedInShort: 'Sign in',
+    notSignedInBadge: 'agy not signed in',
+    authFallback: 'Run `agy login` in your terminal to sign in.',
+    copyLogin: 'Copy agy login',
+    recheckBtn: 'Signed in, Refresh',
+    exitDemo: 'Exit Demo Preview',
+    demoPreview: 'Demo Preview',
+    activeModelKicker: 'Active Session Model',
+    available: 'Available',
+    exhausted: 'Exhausted',
+    pacePrefix: 'Pace',
+    weeklyQuota: 'Weekly Quota',
+    fiveHourQuota: '5-Hour Quota',
+    otherPoolsTitle: 'Other Shared Quota Pools',
+    otherPoolsHint: 'Click to inspect (keeps active model)',
+    expandLabel: 'Expand',
+    legendTitle: 'Health Color Legend',
+    legendSafe: 'Healthy',
+    legendWarn: 'Warning',
+    legendDanger: 'Danger',
+    metaUpdated: 'Last Updated',
+    metaNextRefresh: 'Next Auto-Refresh',
+    metaActiveReset: 'Active Quota Reset',
+    timeMarkerPrefix: 'Time remaining marker ',
+    refreshingParen: 'syncing',
+    diagStatusLabel: 'Status',
+    toastCopied: 'Copied: agy login',
+    toastRechecked: 'Re-checked official agy status',
+    toastDemoOn: 'Demo preview enabled',
+    toastDemoOff: 'Switched back to live data',
+    toastRefreshed: 'Refreshed',
+    toastRefreshFailed: 'Refresh failed: ',
+    toastSaved: 'Settings saved',
+    toastLangSwitched: 'Language set to English'
+  },
+  zh: {
+    pageTitle: '模型额度看板 · T3 Quota Pulse',
+    boardTitle: '模型额度看板',
+    checking: '检测中',
+    demoBadge: '演示预览',
+    capsuleTitle: '5H / 7D 额度环（迷你条模式下点击展开）',
+    langSwitchBtn: 'EN',
+    langSwitchTitle: 'Switch to English',
+    modeBarTitle: '切换迷你条模式 (快捷键 M)',
+    modeMiniBar: '迷你条',
+    modeFullBoard: '完整看板',
+    refreshBtn: '↻ 刷新',
+    refreshTitle: '立即刷新 (快捷键 R)',
+    themeTitle: '切换主题（跟随系统 / 浅色 / 深色）',
+    themeAria: '切换主题',
+    settingsTitle: '刷新、语言与原始诊断',
+    settingsAria: '打开设置',
+    popoverAria: '模型额度看板弹层',
+    closeAria: '关闭',
+    settingsHeading: '刷新与数据源设置',
+    languageLabel: '界面语言 / Language',
+    refreshIntervalLabel: '低频自动刷新间隔（秒，最低 120 秒防高频轮询风控）',
+    agyDirLabelHtml: '自定义 <code>ANTIGRAVITY_DATA_DIR</code>（留空使用全局 agy 登录态）',
+    agyDirPlaceholder: '一般留空，直接在终端执行 agy login',
+    demoCheckLabel: '开启演示预览模式（未登录 agy 时体验看板样式与绿/橙/红状态）',
+    customBgLabel: '自定义看板背景颜色（留空跟随浅色薄荷 / 暗灰深色）',
+    preset0: '默认跟随主题',
+    preset1: '薄荷浅绿',
+    preset2: '纯净白',
+    preset3: '冰蓝浅',
+    preset4: '暗灰',
+    preset5: '深海蓝',
+    customColorTitle: '自选任意背景色',
+    boardWidthLabel: '看板宽度',
+    capsuleScaleLabel: '顶栏胶囊缩放',
+    themeLabel: '外观主题',
+    themeSystem: '跟随系统',
+    themeLight: '浅色薄荷',
+    themeDark: '暗灰深色',
+    diagSummaryHtml: '查看官方 <code>agy usage --json</code> 原始返回',
+    cancelBtn: '取消',
+    saveRefreshBtn: '保存并刷新',
+    notSignedInShort: '需登录',
+    notSignedInBadge: 'agy 未登录',
+    authFallback: '请在终端运行 agy login 完成登录。',
+    copyLogin: '复制 agy login',
+    recheckBtn: '我已登录，立即刷新',
+    exitDemo: '退出演示预览',
+    demoPreview: '演示预览',
+    activeModelKicker: '当前会话模型',
+    available: '正常可用',
+    exhausted: '额度耗尽',
+    pacePrefix: '节奏',
+    weeklyQuota: '每周限额',
+    fiveHourQuota: '5小时限额',
+    otherPoolsTitle: '其他共享额度池',
+    otherPoolsHint: '点击可查看详情（不切换当前会话模型）',
+    expandLabel: '展开',
+    legendTitle: '健康色说明',
+    legendSafe: '安全',
+    legendWarn: '轻微不健康',
+    legendDanger: '危险',
+    metaUpdated: '数据更新时间',
+    metaNextRefresh: '下次自动刷新',
+    metaActiveReset: '当前额度重置',
+    timeMarkerPrefix: '剩余时间位置 ',
+    refreshingParen: '刷新中',
+    diagStatusLabel: '状态',
+    toastCopied: '已复制: agy login',
+    toastRechecked: '已重新检测官方 agy 状态',
+    toastDemoOn: '已开启演示预览',
+    toastDemoOff: '已切回真实数据',
+    toastRefreshed: '已刷新',
+    toastRefreshFailed: '刷新失败: ',
+    toastSaved: '设置已保存',
+    toastLangSwitched: '已切换为中文'
+  }
+};
+
+function getStoredLang() {
+  try {
+    const v = localStorage.getItem(LANG_KEY);
+    return v === 'zh' ? 'zh' : v === 'en' ? 'en' : null;
+  } catch {
+    return null;
+  }
+}
+
+const initialStoredLang = getStoredLang();
 const state = {
+  lang: initialStoredLang || 'en',
+  hasStoredLang: initialStoredLang !== null,
+  lastServerLang: null,
+  langChangedAt: 0,
   data: null,
   nextRefreshMs: null,
   barMode: params.get('mode') === 'bar',
@@ -18,6 +190,10 @@ const state = {
 
 if (state.barMode) document.body.classList.add('mode-bar');
 if (state.embedMode) document.body.classList.add('mode-embed');
+
+function T() {
+  return I18N[state.lang === 'zh' ? 'zh' : 'en'];
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -44,17 +220,44 @@ function fmtShortReset(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function fmtCountdownZh(ms) {
+function fmtCountdown(ms, lang = state.lang) {
   if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return '--';
   const sec = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  if (d > 0) return `${d}天${h}小时`;
-  if (h > 0) return `${h}小时${m}分`;
-  if (m > 0) return `${m}分${s}秒`;
-  return `${s}秒`;
+  if (lang === 'zh') {
+    if (d > 0) return `${d}天${h}小时`;
+    if (h > 0) return `${h}小时${m}分`;
+    if (m > 0) return `${m}分${s}秒`;
+    return `${s}秒`;
+  }
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function fmtResetFooter(ms, timePct, lang = state.lang) {
+  const cd = fmtCountdown(ms, lang);
+  const tp = timePct ?? '--';
+  return lang === 'zh'
+    ? `${cd}后重置 · 剩余时间 ${tp}%`
+    : `Resets in ${cd} · ${tp}% time left`;
+}
+
+function getPaceText(win, lang = state.lang) {
+  if (!win) return '--';
+  if (lang === 'zh') return win.paceLabelZh || win.paceLabel || '--';
+  return win.paceLabelEn || win.paceLabel || '--';
+}
+
+function getStatusMsg(quota, lang = state.lang) {
+  const t = I18N[lang === 'zh' ? 'zh' : 'en'];
+  if (!quota) return t.authFallback;
+  if (lang === 'zh') return quota.statusMessageZh || quota.statusMessage || t.authFallback;
+  return quota.statusMessage || t.authFallback;
 }
 
 function resolveHealth(win) {
@@ -82,6 +285,77 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('is-show'), 2000);
 }
 
+function applyLangDom() {
+  const t = T();
+  document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = t.pageTitle;
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (key && t[key] !== undefined) el.textContent = t[key];
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+    const key = el.dataset.i18nHtml;
+    if (key && t[key] !== undefined) el.innerHTML = t[key];
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    const key = el.dataset.i18nTitle;
+    if (key && t[key] !== undefined) el.title = t[key];
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder;
+    if (key && t[key] !== undefined) el.placeholder = t[key];
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+    const key = el.dataset.i18nAria;
+    if (key && t[key] !== undefined) el.setAttribute('aria-label', t[key]);
+  });
+
+  const btnLang = document.getElementById('btn-lang');
+  if (btnLang) {
+    btnLang.textContent = t.langSwitchBtn;
+    btnLang.title = t.langSwitchTitle;
+  }
+  const modeLbl = document.getElementById('label-mode-bar');
+  if (modeLbl) modeLbl.textContent = state.barMode ? t.modeFullBoard : t.modeMiniBar;
+
+  document.querySelectorAll('[data-lang-set]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.langSet === state.lang);
+  });
+
+  if (!state.data) {
+    const badge = document.getElementById('top-plan-badge');
+    if (badge) badge.textContent = t.checking;
+  }
+}
+
+async function setLanguage(next, { syncServer = true, notify = false } = {}) {
+  const normalized = next === 'zh' ? 'zh' : 'en';
+  state.lang = normalized;
+  state.hasStoredLang = true;
+  state.lastServerLang = normalized;
+  state.langChangedAt = Date.now();
+  try { localStorage.setItem(LANG_KEY, normalized); } catch {}
+  if (state.data) {
+    state.data = {
+      ...state.data,
+      settings: { ...(state.data.settings || {}), language: normalized }
+    };
+  }
+  applyLangDom();
+  if (state.data) renderAll(state.data, { fromServer: false });
+  if (notify) showToast(T().toastLangSwitched);
+  if (syncServer) {
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: normalized })
+      });
+    } catch {}
+  }
+}
+
 // Theme sync
 const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
 function getStoredTheme() {
@@ -105,6 +379,13 @@ function applyTheme(mode) {
 }
 window.addEventListener('storage', (e) => {
   if (e.key === 't3qp-color-scheme') applyTheme(getStoredTheme());
+  if (e.key === LANG_KEY) {
+    const next = getStoredLang() || 'en';
+    state.lang = next;
+    state.lastServerLang = next;
+    applyLangDom();
+    if (state.data) renderAll(state.data, { fromServer: false });
+  }
 });
 
 // Web UI custom background color & sizing
@@ -250,6 +531,7 @@ function miniRingSvg(pct, health) {
 }
 
 function segBarHtml(pct, timePct, health) {
+  const t = T();
   const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
   let cells = '';
   for (let i = 0; i < 20; i += 1) {
@@ -261,12 +543,13 @@ function segBarHtml(pct, timePct, health) {
     <div class="seg-bar">${cells}</div>
     <div class="pace-rail">
       <div class="pace-rail-fill health-${health}" style="width:${v}%"></div>
-      ${tPct !== null ? `<div class="pace-marker" style="left:${tPct}%" title="剩余时间位置 ${tPct}%"></div>` : ''}
+      ${tPct !== null ? `<div class="pace-marker" style="left:${tPct}%" title="${esc(t.timeMarkerPrefix)}${tPct}%"></div>` : ''}
     </div>
   `;
 }
 
 function buildBoardMarkup(data) {
+  const t = T();
   const quota = data?.quota || {};
   const pools = Array.isArray(quota.pools) ? quota.pools : [];
   const primary = pools[0] || null;
@@ -274,18 +557,18 @@ function buildBoardMarkup(data) {
   const activeModelName = data?.activeModel?.modelDisplayName || primary?.models?.[0]?.name || 'Antigravity';
 
   const resetText = primary?.fiveHour?.resetAt
-    ? `${fmtShortReset(primary.fiveHour.resetAt)} (${fmtCountdownZh(primary.fiveHour.msUntilReset)})`
+    ? `${fmtShortReset(primary.fiveHour.resetAt)} (${fmtCountdown(primary.fiveHour.msUntilReset)})`
     : '--';
 
   const authHtml =
     quota.status !== 'ok'
       ? `
         <div class="auth-box">
-          <div>${esc(quota.statusMessage || '请在终端运行 agy login 完成登录。')}</div>
+          <div>${esc(getStatusMsg(quota))}</div>
           <div class="auth-acts">
-            ${quota.status === 'auth_required' ? '<button type="button" class="tb-btn" data-act="copy-login">复制 agy login</button>' : ''}
-            <button type="button" class="tb-btn primary" data-act="recheck">我已登录，立即刷新</button>
-            <button type="button" class="tb-btn" data-act="toggle-demo">${quota.isDemo ? '退出演示预览' : '演示预览'}</button>
+            ${quota.status === 'auth_required' ? `<button type="button" class="tb-btn" data-act="copy-login">${esc(t.copyLogin)}</button>` : ''}
+            <button type="button" class="tb-btn primary" data-act="recheck">${esc(t.recheckBtn)}</button>
+            <button type="button" class="tb-btn" data-act="toggle-demo">${esc(quota.isDemo ? t.exitDemo : t.demoPreview)}</button>
           </div>
         </div>
       `
@@ -317,38 +600,38 @@ function buildBoardMarkup(data) {
       <div class="pool-card">
         <div class="pool-top">
           <div>
-            <div class="pool-kicker">当前会话模型</div>
+            <div class="pool-kicker">${esc(t.activeModelKicker)}</div>
             <div class="pool-model">${esc(activeModelName)}</div>
             <div class="pool-name">${esc(primary.name)}</div>
           </div>
           <div class="pills">
-            <span class="h-pill health-${primary.available ? 'safe' : 'danger'}">${primary.available ? '正常可用' : '额度耗尽'}</span>
-            <span class="h-pill health-${overall}">节奏 · ${esc(w5.paceLabel || '--')}</span>
+            <span class="h-pill health-${primary.available ? 'safe' : 'danger'}">${esc(primary.available ? t.available : t.exhausted)}</span>
+            <span class="h-pill health-${overall}">${esc(t.pacePrefix)} · ${esc(getPaceText(w5))}</span>
           </div>
         </div>
         ${primary.notice ? `<div class="notice-box">Notice: ${esc(primary.notice)}</div>` : ''}
 
         <div class="win-blk">
           <div class="win-head">
-            <span class="win-title">${miniRingSvg(w7.remainingPct, h7)} 每周限额</span>
-            <span class="win-val">${w7.remainingPct ?? '--'}% · ${fmtShortReset(w7.resetAt)} (${fmtCountdownZh(w7.msUntilReset)})</span>
+            <span class="win-title">${miniRingSvg(w7.remainingPct, h7)} ${esc(t.weeklyQuota)}</span>
+            <span class="win-val">${w7.remainingPct ?? '--'}% · ${fmtShortReset(w7.resetAt)} (${fmtCountdown(w7.msUntilReset)})</span>
           </div>
           ${segBarHtml(w7.remainingPct, w7.timeRemainingPct, h7)}
           <div class="win-foot">
-            <span>${fmtCountdownZh(w7.msUntilReset)}后重置 · 剩余时间 ${w7.timeRemainingPct ?? '--'}%</span>
-            <span class="h-pill health-${h7}">${esc(w7.paceLabel || '--')}</span>
+            <span>${esc(fmtResetFooter(w7.msUntilReset, w7.timeRemainingPct))}</span>
+            <span class="h-pill health-${h7}">${esc(getPaceText(w7))}</span>
           </div>
         </div>
 
         <div class="win-blk">
           <div class="win-head">
-            <span class="win-title">${miniRingSvg(w5.remainingPct, h5)} 5小时限额</span>
-            <span class="win-val">${w5.remainingPct ?? '--'}% · ${fmtShortReset(w5.resetAt)} (${fmtCountdownZh(w5.msUntilReset)})</span>
+            <span class="win-title">${miniRingSvg(w5.remainingPct, h5)} ${esc(t.fiveHourQuota)}</span>
+            <span class="win-val">${w5.remainingPct ?? '--'}% · ${fmtShortReset(w5.resetAt)} (${fmtCountdown(w5.msUntilReset)})</span>
           </div>
           ${segBarHtml(w5.remainingPct, w5.timeRemainingPct, h5)}
           <div class="win-foot">
-            <span>${fmtCountdownZh(w5.msUntilReset)}后重置 · 剩余时间 ${w5.timeRemainingPct ?? '--'}%</span>
-            <span class="h-pill health-${h5}">${esc(w5.paceLabel || '--')}</span>
+            <span>${esc(fmtResetFooter(w5.msUntilReset, w5.timeRemainingPct))}</span>
+            <span class="h-pill health-${h5}">${esc(getPaceText(w5))}</span>
           </div>
         </div>
 
@@ -361,8 +644,8 @@ function buildBoardMarkup(data) {
     others.length > 0
       ? `
         <div class="sec-head">
-          <span>其他共享额度池</span>
-          <small>点击可查看详情（不切换当前会话模型）</small>
+          <span>${esc(t.otherPoolsTitle)}</span>
+          <small>${esc(t.otherPoolsHint)}</small>
         </div>
         ${others
           .map((pool) => {
@@ -379,7 +662,7 @@ function buildBoardMarkup(data) {
                 <summary>
                   <div class="other-top">
                     <strong>${esc(pool.name)}</strong>
-                    <span class="h-pill health-${ov}">${pool.available ? '正常可用' : '耗尽'} · ${p5}% ▸ 展开</span>
+                    <span class="h-pill health-${ov}">${esc(pool.available ? t.available : t.exhausted)} · ${p5}% ▸ ${esc(t.expandLabel)}</span>
                   </div>
                   <div class="slim-row">
                     <span>7d</span>
@@ -402,11 +685,11 @@ function buildBoardMarkup(data) {
 
   const legendStrip = `
     <div class="legend-strip">
-      <span>健康色说明</span>
+      <span>${esc(t.legendTitle)}</span>
       <span class="legend-dots">
-        <span class="l-dot"><i style="background:var(--c-safe)"></i>安全</span>
-        <span class="l-dot"><i style="background:var(--c-warn)"></i>轻微不健康</span>
-        <span class="l-dot"><i style="background:var(--c-danger)"></i>危险</span>
+        <span class="l-dot"><i style="background:var(--c-safe)"></i>${esc(t.legendSafe)}</span>
+        <span class="l-dot"><i style="background:var(--c-warn)"></i>${esc(t.legendWarn)}</span>
+        <span class="l-dot"><i style="background:var(--c-danger)"></i>${esc(t.legendDanger)}</span>
       </span>
     </div>
   `;
@@ -414,15 +697,15 @@ function buildBoardMarkup(data) {
   return `
     <div class="meta-grid">
       <div class="meta-card">
-        <span class="meta-lbl">数据更新时间</span>
+        <span class="meta-lbl">${esc(t.metaUpdated)}</span>
         <strong class="meta-val">${fmtDateTime(quota.updatedAt || data?.collectedAt)}</strong>
       </div>
       <div class="meta-card">
-        <span class="meta-lbl">下次自动刷新</span>
+        <span class="meta-lbl">${esc(t.metaNextRefresh)}</span>
         <strong class="meta-val" data-next-refresh="1">--</strong>
       </div>
       <div class="meta-card">
-        <span class="meta-lbl">当前额度重置</span>
+        <span class="meta-lbl">${esc(t.metaActiveReset)}</span>
         <strong class="meta-val">${esc(resetText)}</strong>
       </div>
     </div>
@@ -436,29 +719,46 @@ function buildBoardMarkup(data) {
 function wireBoard(container) {
   container.querySelectorAll('[data-act]').forEach((b) => {
     b.addEventListener('click', async () => {
+      const t = T();
       const act = b.dataset.act;
       if (act === 'copy-login') {
         navigator.clipboard?.writeText('agy login').catch(() => {});
-        showToast('已复制: agy login');
+        showToast(t.toastCopied);
       } else if (act === 'recheck') {
-        await patchSettings({ quotaDemoPreview: false }, '已重新检测官方 agy 状态');
+        await patchSettings({ quotaDemoPreview: false }, t.toastRechecked);
       } else if (act === 'toggle-demo') {
         const next = !Boolean(state.data?.settings?.quotaDemoPreview);
-        await patchSettings({ quotaDemoPreview: next }, next ? '已开启演示预览' : '已切回真实数据');
+        await patchSettings({ quotaDemoPreview: next }, next ? t.toastDemoOn : t.toastDemoOff);
       }
     });
   });
 }
 
-function renderAll(data) {
+function renderAll(data, { fromServer = true } = {}) {
   state.data = data;
+  const srvLang = data?.settings?.language;
+  if (
+    fromServer &&
+    (srvLang === 'en' || srvLang === 'zh') &&
+    srvLang !== state.lastServerLang &&
+    Date.now() - state.langChangedAt > 2000
+  ) {
+    if (state.lastServerLang !== null || !state.hasStoredLang) {
+      state.lang = srvLang;
+      try { localStorage.setItem(LANG_KEY, srvLang); } catch {}
+      applyLangDom();
+    }
+    state.lastServerLang = srvLang;
+  }
+
+  const t = T();
   state.nextRefreshMs = data.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
 
   const quota = data?.quota || {};
   const primary = quota.pools?.[0] || null;
 
   document.getElementById('top-plan-badge').textContent =
-    quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Code');
+    quota.planName || (quota.status === 'auth_required' ? t.notSignedInBadge : 'T3 Code');
   document.getElementById('top-demo-badge').hidden = !quota.isDemo;
 
   const ringFg = document.getElementById('top-ring-fg');
@@ -473,7 +773,7 @@ function renderAll(data) {
     ringFg.setAttribute('class', `ring-fg health-${overall}`);
     ringFg.setAttribute('stroke-dashoffset', (TOP_RING_C * (1 - frac)).toFixed(2));
   } else {
-    document.getElementById('hud-5h-val').textContent = quota.status === 'auth_required' ? '需登录' : '5h --';
+    document.getElementById('hud-5h-val').textContent = quota.status === 'auth_required' ? t.notSignedInShort : '5h --';
     document.getElementById('hud-7d-val').textContent = '7d --';
     ringFg.setAttribute('class', 'ring-fg health-unknown');
     ringFg.setAttribute('stroke-dashoffset', TOP_RING_C.toFixed(2));
@@ -498,16 +798,17 @@ function renderAll(data) {
     ? typeof quota.rawPreview === 'string'
       ? quota.rawPreview
       : JSON.stringify(quota.rawPreview, null, 2)
-    : `状态: ${quota.status || 'unknown'}\n${quota.statusMessage || ''}`;
+    : `${t.diagStatusLabel}: ${quota.status || 'unknown'}\n${getStatusMsg(quota)}`;
 
   tickCountdown();
 }
 
 function tickCountdown() {
   if (!state.nextRefreshMs) return;
+  const t = T();
   const rem = state.nextRefreshMs - Date.now();
   const clock = fmtDateTime(new Date(state.nextRefreshMs).toISOString()).slice(6);
-  const txt = rem <= 0 ? `${clock} (刷新中)` : `${clock} (${fmtCountdownZh(rem)})`;
+  const txt = rem <= 0 ? `${clock} (${t.refreshingParen})` : `${clock} (${fmtCountdown(rem)})`;
   document.querySelectorAll('[data-next-refresh]').forEach((el) => {
     el.textContent = txt;
   });
@@ -522,9 +823,9 @@ async function fetchQuota({ force = false, notify = false } = {}) {
     const res = await fetch(`/api/quota${force ? '?force=1' : ''}`);
     const data = await res.json();
     renderAll(data);
-    if (notify) showToast('已刷新');
+    if (notify) showToast(T().toastRefreshed);
   } catch (err) {
-    showToast(`刷新失败: ${err.message}`);
+    showToast(`${T().toastRefreshFailed}${err.message}`);
   } finally {
     inFlight = false;
   }
@@ -543,8 +844,17 @@ async function patchSettings(patch, toastText) {
 function toggleBarMode() {
   state.barMode = !state.barMode;
   document.body.classList.toggle('mode-bar', state.barMode);
-  document.getElementById('label-mode-bar').textContent = state.barMode ? '完整看板' : '迷你条';
+  document.getElementById('label-mode-bar').textContent = state.barMode ? T().modeFullBoard : T().modeMiniBar;
 }
+
+document.getElementById('btn-lang')?.addEventListener('click', () => {
+  setLanguage(state.lang === 'en' ? 'zh' : 'en', { syncServer: true, notify: true });
+});
+document.querySelectorAll('[data-lang-set]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setLanguage(btn.dataset.langSet, { syncServer: true, notify: true });
+  });
+});
 
 document.getElementById('btn-mode-bar').addEventListener('click', toggleBarMode);
 document.getElementById('btn-refresh').addEventListener('click', () => fetchQuota({ force: true, notify: true }));
@@ -590,9 +900,10 @@ document.getElementById('settings-form').addEventListener('submit', async (e) =>
     {
       refreshIntervalSec: Number(document.getElementById('input-refresh-sec').value) || 300,
       agyDataDir: document.getElementById('input-agy-dir').value.trim(),
-      quotaDemoPreview: document.getElementById('input-demo').checked
+      quotaDemoPreview: document.getElementById('input-demo').checked,
+      language: state.lang
     },
-    '设置已保存'
+    T().toastSaved
   );
   closeTopLayer(settingsDialog, true, settingsTriggerBtn);
 });
@@ -610,8 +921,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+applyLangDom();
 applyTheme(getStoredTheme());
 applyWebAppear();
-document.getElementById('label-mode-bar').textContent = state.barMode ? '完整看板' : '迷你条';
 fetchQuota({ force: true });
 setInterval(tickCountdown, 1000);

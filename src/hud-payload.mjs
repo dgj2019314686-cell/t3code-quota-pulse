@@ -1,15 +1,13 @@
-export const HUD_PAYLOAD_VERSION = '2a-acv-1.4.1';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.5.0';
 
 /**
  * Antigravity-Context-Viewer-styled Shadow DOM HUD injected into T3 Code Desktop via CDP.
  *
- * v1.4.0:
- *   - Restores clean free-movable positioning (drag capsule via ⋮⋮ anywhere along the top/screen,
- *     and drag the expanded board by its header; positions persist in localStorage)
- *   - Fixes header button wrapping/overflow, meta-card truncation, and resize grip overlap
- *   - Keeps custom size controls (capsule scale, board width/height, corner resize) &
- *     custom background color/opacity with automatic text contrast
- *   - 3-tier health colors: safe (green), warn (orange), danger (red)
+ * v1.5.0:
+ *   - Bilingual EN / ZH UI with English as default; 1-click switch in board header & Appearance panel
+ *   - Syncs language preference cleanly across HUD & Web Dashboard without forcing extra CLI calls
+ *   - Keeps free-movable 2D capsule & board drag, bottom resize bar, custom bg/scale/size,
+ *     opaque high-contrast hover, and 3-tier health colors (safe green / warn orange / danger red)
  */
 export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } = {}) {
   const versionLiteral = JSON.stringify(HUD_PAYLOAD_VERSION);
@@ -34,16 +32,19 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   if (oldBand) oldBand.remove();
 
   const DEFAULT_PREFS = {
+    lang: 'en',              // 'en' | 'zh' (default English)
     capsuleRight: 156,
     capsuleTop: 5,
     boardRight: null,        // null = auto-align under capsule
     boardTop: null,
     capsuleScale: 100,       // 80..135 (%)
-    boardWidth: 460,         // 380..680 (px)
+    boardWidth: 472,         // 380..680 (px)
     boardMaxHeight: 620,     // 420..860 (px)
     customBg: '',            // '' = follow host theme; or '#rrggbb'
     bgOpacity: 97            // 65..100 (%)
   };
+
+  let hasStoredLang = false;
 
   function clampNum(v, min, max, fallback) {
     const n = Number(v);
@@ -56,7 +57,9 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       const raw = localStorage.getItem(PREFS_KEY);
       if (raw) {
         const p = JSON.parse(raw);
+        hasStoredLang = p.lang === 'en' || p.lang === 'zh';
         return {
+          lang: p.lang === 'zh' ? 'zh' : 'en',
           capsuleRight: clampNum(p.capsuleRight, 8, 2400, DEFAULT_PREFS.capsuleRight),
           capsuleTop: clampNum(p.capsuleTop, 2, 1200, DEFAULT_PREFS.capsuleTop),
           boardRight: p.boardRight === null || p.boardRight === undefined ? null : clampNum(p.boardRight, 8, 2400, 16),
@@ -75,6 +78,105 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   function savePrefs(prefs) {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
   }
+
+  const I18N = {
+    en: {
+      dragTitle: 'Drag to move freely',
+      triggerTitle: 'Click to toggle Model Quota Board (5H / 7D)',
+      boardTitle: 'Model Quota Board',
+      dragHeadTitle: 'Drag header to move board freely',
+      notSignedInShort: 'Sign in',
+      notSignedInBadge: 'agy not signed in',
+      demoPill: 'Demo',
+      langSwitchBtn: '中文',
+      langSwitchTitle: 'Switch to Chinese (中文)',
+      appearBtn: '⚙ Style',
+      refreshBtn: '↻ Refresh',
+      refreshingBtn: 'Syncing...',
+      closeAria: 'Close',
+      appearTitle: 'Appearance & Sizing',
+      resetBtn: 'Reset',
+      langLabel: 'Language',
+      bgColorLabel: 'Background Color (auto contrast)',
+      followHost: 'Follow Host',
+      customColorTitle: 'Pick any background color',
+      opacityLabel: 'Background Opacity',
+      capsuleScaleLabel: 'Header Pill Scale',
+      boardWidthLabel: 'Board Width',
+      boardHeightLabel: 'Board Max Height',
+      metaUpdated: 'Last Updated',
+      metaNextRefresh: 'Next Refresh',
+      metaActiveReset: 'Active Reset',
+      authFallback: 'Run agy login in your terminal to sign in.',
+      copyLogin: 'Copy agy login',
+      copied: 'Copied',
+      recheckBtn: 'Signed in, Refresh',
+      exitDemo: 'Exit Demo',
+      demoPreview: 'Demo Preview',
+      activeModelKicker: 'Active Session Model',
+      available: 'Available',
+      exhausted: 'Exhausted',
+      pacePrefix: 'Pace',
+      weeklyQuota: 'Weekly Quota',
+      fiveHourQuota: '5-Hour Quota',
+      otherPoolsTitle: 'Other Shared Quota Pools',
+      otherPoolsHint: 'Click to inspect (keeps active model)',
+      expandLabel: 'Expand',
+      footerMoveHint: 'Drag ⋮⋮ or header to move freely',
+      resizeLabel: 'Resize ↘',
+      resizeTitle: 'Drag to resize board',
+      timeMarkerPrefix: 'Time remaining marker ',
+      presets: ['Follow Host Default', 'Mint Light', 'Pure White', 'Ice Blue', 'Charcoal', 'Deep Navy']
+    },
+    zh: {
+      dragTitle: '按住自由拖动移动位置',
+      triggerTitle: '点击展开模型额度看板 (5H / 7D)',
+      boardTitle: '模型额度看板',
+      dragHeadTitle: '按住标题栏可自由拖动看板',
+      notSignedInShort: '需登录',
+      notSignedInBadge: 'agy 未登录',
+      demoPill: '演示',
+      langSwitchBtn: 'EN',
+      langSwitchTitle: 'Switch to English',
+      appearBtn: '⚙ 外观',
+      refreshBtn: '↻ 刷新',
+      refreshingBtn: '刷新中...',
+      closeAria: '关闭',
+      appearTitle: '外观与尺寸设置',
+      resetBtn: '恢复默认',
+      langLabel: '界面语言',
+      bgColorLabel: '背景颜色（自动适配文字对比度）',
+      followHost: '跟随宿主',
+      customColorTitle: '自选任意背景色',
+      opacityLabel: '背景不透明度',
+      capsuleScaleLabel: '顶部胶囊缩放',
+      boardWidthLabel: '看板宽度',
+      boardHeightLabel: '看板最大高度',
+      metaUpdated: '数据更新时间',
+      metaNextRefresh: '下次自动刷新',
+      metaActiveReset: '当前额度重置',
+      authFallback: '请在终端运行 agy login 完成登录。',
+      copyLogin: '复制 agy login',
+      copied: '已复制',
+      recheckBtn: '我已登录，刷新',
+      exitDemo: '退出演示',
+      demoPreview: '演示预览',
+      activeModelKicker: '当前会话模型',
+      available: '正常可用',
+      exhausted: '额度耗尽',
+      pacePrefix: '节奏',
+      weeklyQuota: '每周限额',
+      fiveHourQuota: '5小时限额',
+      otherPoolsTitle: '其他共享额度池',
+      otherPoolsHint: '点击可查看详情（不切换当前会话模型）',
+      expandLabel: '展开',
+      footerMoveHint: '拖动顶部 ⋮⋮ 或标题栏可自由移动',
+      resizeLabel: '缩放 ↘',
+      resizeTitle: '按住拖动缩放看板大小',
+      timeMarkerPrefix: '剩余时间位置 ',
+      presets: ['跟随宿主默认', '薄荷浅绿', '纯净白', '冰蓝浅', '暗灰', '深海蓝']
+    }
+  };
 
   function esc(str) {
     return String(str ?? '')
@@ -116,17 +218,49 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
-  function fmtCountdownZh(ms) {
+  function fmtCountdown(ms, lang) {
     if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return '--';
     const sec = Math.max(0, Math.floor(ms / 1000));
     const d = Math.floor(sec / 86400);
     const h = Math.floor((sec % 86400) / 3600);
     const m = Math.floor((sec % 3600) / 60);
     const s = sec % 60;
-    if (d > 0) return d + '天' + h + '小时';
-    if (h > 0) return h + '小时' + m + '分';
-    if (m > 0) return m + '分' + s + '秒';
-    return s + '秒';
+    if (lang === 'zh') {
+      if (d > 0) return d + '天' + h + '小时';
+      if (h > 0) return h + '小时' + m + '分';
+      if (m > 0) return m + '分' + s + '秒';
+      return s + '秒';
+    }
+    if (d > 0) return d + 'd ' + h + 'h';
+    if (h > 0) return h + 'h ' + m + 'm';
+    if (m > 0) return m + 'm ' + s + 's';
+    return s + 's';
+  }
+
+  function fmtInDuration(ms, lang) {
+    const cd = fmtCountdown(ms, lang);
+    if (cd === '--') return '--';
+    return lang === 'zh' ? cd + '后' : 'in ' + cd;
+  }
+
+  function fmtResetFooter(ms, timePct, lang) {
+    const cd = fmtCountdown(ms, lang);
+    const tp = timePct ?? '--';
+    return lang === 'zh'
+      ? cd + '后重置 · 剩余时间 ' + tp + '%'
+      : 'Resets in ' + cd + ' · ' + tp + '% time left';
+  }
+
+  function getPaceText(win, lang) {
+    if (!win) return '--';
+    if (lang === 'zh') return win.paceLabelZh || win.paceLabel || '--';
+    return win.paceLabelEn || win.paceLabel || '--';
+  }
+
+  function getStatusMsg(quota, lang, t) {
+    if (!quota) return t.authFallback;
+    if (lang === 'zh') return quota.statusMessageZh || quota.statusMessage || t.authFallback;
+    return quota.statusMessage || t.authFallback;
   }
 
   function detectHostDark() {
@@ -192,7 +326,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     );
   }
 
-  function segBarHtml(pct, timePct, health) {
+  function segBarHtml(pct, timePct, health, markerPrefix) {
     const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
     let cells = '';
     for (let i = 0; i < 20; i += 1) {
@@ -209,19 +343,12 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       '</div>' +
       '<div class="pace-rail">' +
       '<div class="pace-rail-fill health-' + health + '" style="width:' + v + '%"></div>' +
-      (tPct !== null ? '<div class="pace-marker" style="left:' + tPct + '%" title="剩余时间位置 ' + tPct + '%"></div>' : '') +
+      (tPct !== null ? '<div class="pace-marker" style="left:' + tPct + '%" title="' + markerPrefix + tPct + '%"></div>' : '') +
       '</div>'
     );
   }
 
-  const BG_PRESETS = [
-    { label: '跟随宿主默认', hex: '' },
-    { label: '薄荷浅绿', hex: '#edfbf3' },
-    { label: '纯净白', hex: '#ffffff' },
-    { label: '冰蓝浅', hex: '#eef6ff' },
-    { label: '暗灰', hex: '#181818' },
-    { label: '深海蓝', hex: '#111827' }
-  ];
+  const BG_PRESET_HEXES = ['', '#edfbf3', '#ffffff', '#eef6ff', '#181818', '#111827'];
 
   function mount() {
     if (!document.body) {
@@ -420,8 +547,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 8px;
-          padding: 11px 14px;
+          gap: 6px;
+          padding: 10px 12px;
           background: var(--bg-board);
           border-bottom: 1px solid var(--border);
           flex-shrink: 0;
@@ -436,21 +563,21 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           overflow: hidden;
         }
         .qb-title {
-          font-size: 13.5px;
+          font-size: 13px;
           font-weight: 700;
           white-space: nowrap;
         }
         .plan-pill {
-          font-size: 11px;
+          font-size: 10.5px;
           font-weight: 600;
-          padding: 2px 8px;
+          padding: 2px 7px;
           border-radius: 999px;
           background: var(--bg-card);
           border: 1px solid var(--border-strong);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          max-width: 118px;
+          max-width: 124px;
         }
         .demo-pill {
           font-size: 10.5px;
@@ -466,22 +593,22 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .qb-head-r {
           display: flex;
           align-items: center;
-          gap: 5px;
+          gap: 4px;
           flex-shrink: 0;
         }
         .btn {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          gap: 4px;
-          height: 27px;
-          padding: 0 9px;
+          gap: 3px;
+          height: 26px;
+          padding: 0 7px;
           border-radius: 8px;
           border: 1px solid var(--border);
           background: var(--bg-card);
           color: var(--fg);
           font: inherit;
-          font-size: 11.5px;
+          font-size: 11px;
           line-height: 1;
           white-space: nowrap;
           flex-shrink: 0;
@@ -539,6 +666,23 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .ap-row { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--fg-sec); }
         .ap-row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .ap-row input[type="range"] { width: 100%; accent-color: var(--c-safe); cursor: pointer; margin: 0; }
+        .lang-seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+        .lang-opt {
+          height: 27px;
+          border-radius: 7px;
+          border: 1px solid var(--border);
+          background: var(--bg-subtle);
+          color: var(--fg-sec);
+          font: inherit;
+          font-size: 11.5px;
+          cursor: pointer;
+        }
+        .lang-opt.active {
+          background: var(--c-safe);
+          border-color: var(--c-safe);
+          color: #fff;
+          font-weight: 600;
+        }
         .swatches { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
         .swatch {
           width: 22px;
@@ -727,8 +871,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
       <div class="wrap">
         <div class="capsule" id="capsule">
-          <span class="drag" id="drag" title="按住自由拖动移动位置">⋮⋮</span>
-          <button class="trigger" id="trigger" type="button" title="点击展开模型额度看板 (5H / 7D)">
+          <span class="drag" id="drag" title="Drag to move freely">⋮⋮</span>
+          <button class="trigger" id="trigger" type="button" title="Click to toggle Model Quota Board (5H / 7D)">
             <svg class="top-ring" viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
               <circle class="ring-tr" cx="11" cy="11" r="8.5"/>
               <circle class="ring-fg health-unknown" id="top-ring-fg" cx="11" cy="11" r="8.5" stroke-dasharray="\${TOP_RING_C.toFixed(2)}" stroke-dashoffset="\${TOP_RING_C.toFixed(2)}"/>
@@ -750,6 +894,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
     let currentPayload = null;
     let showAppearPanel = false;
+    let lastServerLang = null;
+    let langChangedAt = 0;
 
     function applyAppearanceTokens() {
       const hostDark = detectHostDark();
@@ -913,8 +1059,44 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       }
     }
 
-    function render(data) {
+    function setLang(next) {
+      const normalized = next === 'zh' ? 'zh' : 'en';
+      prefs.lang = normalized;
+      hasStoredLang = true;
+      lastServerLang = normalized;
+      langChangedAt = Date.now();
+      savePrefs(prefs);
+      if (currentPayload) {
+        currentPayload = {
+          ...currentPayload,
+          settings: { ...(currentPayload.settings || {}), language: normalized }
+        };
+      }
+      sendBridge({ type: 'setLang', lang: normalized });
+      if (currentPayload) render(currentPayload, false);
+    }
+
+    function render(data, fromServer = true) {
       currentPayload = data;
+      const srvLang = data?.settings?.language;
+      if (
+        fromServer &&
+        (srvLang === 'en' || srvLang === 'zh') &&
+        srvLang !== lastServerLang &&
+        Date.now() - langChangedAt > 2000
+      ) {
+        if (lastServerLang !== null || !hasStoredLang) {
+          prefs.lang = srvLang;
+          savePrefs(prefs);
+        }
+        lastServerLang = srvLang;
+      }
+
+      const lang = prefs.lang === 'zh' ? 'zh' : 'en';
+      const t = I18N[lang];
+      drag.title = t.dragTitle;
+      trigger.title = t.triggerTitle;
+
       const quota = data?.quota || {};
       const pools = Array.isArray(quota.pools) ? quota.pools : [];
       const primary = pools[0] || null;
@@ -933,7 +1115,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         topRingFg.setAttribute('class', 'ring-fg health-' + overall);
         topRingFg.setAttribute('stroke-dashoffset', (TOP_RING_C * (1 - frac)).toFixed(2));
       } else {
-        t5.textContent = quota.status === 'auth_required' ? '需登录' : '5h --';
+        t5.textContent = quota.status === 'auth_required' ? t.notSignedInShort : '5h --';
         t7.textContent = '7d --';
         topRingFg.setAttribute('class', 'ring-fg health-unknown');
         topRingFg.setAttribute('stroke-dashoffset', TOP_RING_C.toFixed(2));
@@ -943,21 +1125,21 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       const updatedStr = fmtDateTime(updatedIso);
       const nextRefMs = data?.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
       const nextRefClock = nextRefMs ? fmtDateTime(new Date(nextRefMs).toISOString()).slice(6) : '--';
-      const nextRefRemain = nextRefMs ? fmtCountdownZh(Math.max(0, nextRefMs - Date.now())) + '后' : '';
+      const nextRefRemain = nextRefMs ? fmtInDuration(Math.max(0, nextRefMs - Date.now()), lang) : '';
       const resetClock = primary?.fiveHour?.resetAt ? fmtShortReset(primary.fiveHour.resetAt) : '--';
-      const resetRemain = primary?.fiveHour?.resetAt ? fmtCountdownZh(primary.fiveHour.msUntilReset) + '后' : '';
+      const resetRemain = primary?.fiveHour?.resetAt ? fmtInDuration(primary.fiveHour.msUntilReset, lang) : '';
 
-      const swatchesHtml = BG_PRESETS.map(
-        (sw) =>
+      const swatchesHtml = BG_PRESET_HEXES.map(
+        (hex, idx) =>
           '<button type="button" class="swatch ' +
-          (sw.hex === '' ? 'swatch-auto ' : '') +
-          (prefs.customBg.toLowerCase() === sw.hex.toLowerCase() ? 'active' : '') +
+          (hex === '' ? 'swatch-auto ' : '') +
+          (prefs.customBg.toLowerCase() === hex.toLowerCase() ? 'active' : '') +
           '" data-bg-hex="' +
-          sw.hex +
+          hex +
           '" title="' +
-          sw.label +
+          esc(t.presets[idx] || hex) +
           '"' +
-          (sw.hex ? ' style="background:' + sw.hex + '"' : '') +
+          (hex ? ' style="background:' + hex + '"' : '') +
           '></button>'
       ).join('');
 
@@ -965,30 +1147,37 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         ? \`
           <div class="appear-card">
             <div class="ap-title">
-              <span>外观与尺寸设置</span>
-              <button type="button" class="btn" data-act="reset-prefs">恢复默认</button>
+              <span>\${esc(t.appearTitle)}</span>
+              <button type="button" class="btn" data-act="reset-prefs">\${esc(t.resetBtn)}</button>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>背景颜色（自动适配文字对比度）</span><span>\${prefs.customBg || '跟随宿主'}</span></div>
-              <div class="swatches">
-                \${swatchesHtml}
-                <input type="color" class="color-pick" id="in-bg-color" value="\${prefs.customBg || (detectHostDark() ? '#181818' : '#edfbf3')}" title="自选任意背景色"/>
+              <div class="ap-row-head"><span>\${esc(t.langLabel)}</span><span>\${lang === 'zh' ? '中文' : 'English'}</span></div>
+              <div class="lang-seg">
+                <button type="button" class="lang-opt \${lang === 'en' ? 'active' : ''}" data-set-lang="en">English</button>
+                <button type="button" class="lang-opt \${lang === 'zh' ? 'active' : ''}" data-set-lang="zh">中文</button>
               </div>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>背景不透明度</span><span id="lbl-op">\${prefs.bgOpacity}%</span></div>
+              <div class="ap-row-head"><span>\${esc(t.bgColorLabel)}</span><span>\${esc(prefs.customBg || t.followHost)}</span></div>
+              <div class="swatches">
+                \${swatchesHtml}
+                <input type="color" class="color-pick" id="in-bg-color" value="\${prefs.customBg || (detectHostDark() ? '#181818' : '#edfbf3')}" title="\${esc(t.customColorTitle)}"/>
+              </div>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>\${esc(t.opacityLabel)}</span><span id="lbl-op">\${prefs.bgOpacity}%</span></div>
               <input type="range" id="in-op" min="65" max="100" step="1" value="\${prefs.bgOpacity}"/>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>顶部胶囊缩放</span><span id="lbl-cs">\${prefs.capsuleScale}%</span></div>
+              <div class="ap-row-head"><span>\${esc(t.capsuleScaleLabel)}</span><span id="lbl-cs">\${prefs.capsuleScale}%</span></div>
               <input type="range" id="in-cs" min="80" max="135" step="5" value="\${prefs.capsuleScale}"/>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>看板宽度</span><span id="lbl-bw">\${prefs.boardWidth}px</span></div>
+              <div class="ap-row-head"><span>\${esc(t.boardWidthLabel)}</span><span id="lbl-bw">\${prefs.boardWidth}px</span></div>
               <input type="range" id="in-bw" min="380" max="680" step="10" value="\${prefs.boardWidth}"/>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>看板最大高度</span><span id="lbl-bh">\${prefs.boardMaxHeight}px</span></div>
+              <div class="ap-row-head"><span>\${esc(t.boardHeightLabel)}</span><span id="lbl-bh">\${prefs.boardMaxHeight}px</span></div>
               <input type="range" id="in-bh" min="420" max="860" step="10" value="\${prefs.boardMaxHeight}"/>
             </div>
           </div>
@@ -998,11 +1187,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       const authHtml =
         quota.status !== 'ok'
           ? '<div class="auth-box">' +
-            '<div>' + esc(quota.statusMessage || '请在终端运行 agy login 完成登录。') + '</div>' +
+            '<div>' + esc(getStatusMsg(quota, lang, t)) + '</div>' +
             '<div class="auth-acts">' +
-            (quota.status === 'auth_required' ? '<button class="btn" type="button" data-act="copy-login">复制 agy login</button>' : '') +
-            '<button class="btn primary" type="button" data-act="recheck">我已登录，刷新</button>' +
-            '<button class="btn" type="button" data-act="toggle-demo">' + (quota.isDemo ? '退出演示' : '演示预览') + '</button>' +
+            (quota.status === 'auth_required' ? '<button class="btn" type="button" data-act="copy-login">' + esc(t.copyLogin) + '</button>' : '') +
+            '<button class="btn primary" type="button" data-act="recheck">' + esc(t.recheckBtn) + '</button>' +
+            '<button class="btn" type="button" data-act="toggle-demo">' + esc(quota.isDemo ? t.exitDemo : t.demoPreview) + '</button>' +
             '</div></div>'
           : '';
 
@@ -1032,38 +1221,38 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           <div class="pool-card">
             <div class="pool-top">
               <div>
-                <div class="pool-kicker">当前会话模型</div>
+                <div class="pool-kicker">\${esc(t.activeModelKicker)}</div>
                 <div class="pool-model">\${esc(activeModelName)}</div>
                 <div class="pool-name">\${esc(primary.name)}</div>
               </div>
               <div class="pills">
-                <span class="h-pill health-\${primary.available ? 'safe' : 'danger'}">\${primary.available ? '正常可用' : '额度耗尽'}</span>
-                <span class="h-pill health-\${overall}">节奏 · \${esc(w5.paceLabel || '--')}</span>
+                <span class="h-pill health-\${primary.available ? 'safe' : 'danger'}">\${esc(primary.available ? t.available : t.exhausted)}</span>
+                <span class="h-pill health-\${overall}">\${esc(t.pacePrefix)} · \${esc(getPaceText(w5, lang))}</span>
               </div>
             </div>
             \${primary.notice ? '<div class="notice-box">Notice: ' + esc(primary.notice) + '</div>' : ''}
 
             <div class="win-blk">
               <div class="win-head">
-                <span class="win-title">\${miniRingSvg(w7.remainingPct, h7)} 每周限额</span>
-                <span class="win-val">\${w7.remainingPct ?? '--'}% · \${fmtShortReset(w7.resetAt)} (\${fmtCountdownZh(w7.msUntilReset)})</span>
+                <span class="win-title">\${miniRingSvg(w7.remainingPct, h7)} \${esc(t.weeklyQuota)}</span>
+                <span class="win-val">\${w7.remainingPct ?? '--'}% · \${fmtShortReset(w7.resetAt)} (\${fmtCountdown(w7.msUntilReset, lang)})</span>
               </div>
-              \${segBarHtml(w7.remainingPct, w7.timeRemainingPct, h7)}
+              \${segBarHtml(w7.remainingPct, w7.timeRemainingPct, h7, t.timeMarkerPrefix)}
               <div class="win-foot">
-                <span>\${fmtCountdownZh(w7.msUntilReset)}后重置 · 剩余时间 \${w7.timeRemainingPct ?? '--'}%</span>
-                <span class="h-pill health-\${h7}">\${esc(w7.paceLabel || '--')}</span>
+                <span>\${esc(fmtResetFooter(w7.msUntilReset, w7.timeRemainingPct, lang))}</span>
+                <span class="h-pill health-\${h7}">\${esc(getPaceText(w7, lang))}</span>
               </div>
             </div>
 
             <div class="win-blk">
               <div class="win-head">
-                <span class="win-title">\${miniRingSvg(w5.remainingPct, h5)} 5小时限额</span>
-                <span class="win-val">\${w5.remainingPct ?? '--'}% · \${fmtShortReset(w5.resetAt)} (\${fmtCountdownZh(w5.msUntilReset)})</span>
+                <span class="win-title">\${miniRingSvg(w5.remainingPct, h5)} \${esc(t.fiveHourQuota)}</span>
+                <span class="win-val">\${w5.remainingPct ?? '--'}% · \${fmtShortReset(w5.resetAt)} (\${fmtCountdown(w5.msUntilReset, lang)})</span>
               </div>
-              \${segBarHtml(w5.remainingPct, w5.timeRemainingPct, h5)}
+              \${segBarHtml(w5.remainingPct, w5.timeRemainingPct, h5, t.timeMarkerPrefix)}
               <div class="win-foot">
-                <span>\${fmtCountdownZh(w5.msUntilReset)}后重置 · 剩余时间 \${w5.timeRemainingPct ?? '--'}%</span>
-                <span class="h-pill health-\${h5}">\${esc(w5.paceLabel || '--')}</span>
+                <span>\${esc(fmtResetFooter(w5.msUntilReset, w5.timeRemainingPct, lang))}</span>
+                <span class="h-pill health-\${h5}">\${esc(getPaceText(w5, lang))}</span>
               </div>
             </div>
 
@@ -1074,7 +1263,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
       const othersHtml =
         others.length > 0
-          ? '<div class="sec-head"><span>其他共享额度池</span><small>点击可查看详情（不切换当前会话模型）</small></div>' +
+          ? '<div class="sec-head"><span>' + esc(t.otherPoolsTitle) + '</span><small>' + esc(t.otherPoolsHint) + '</small></div>' +
             others
               .map((pool) => {
                 const p7 = pool.weekly?.remainingPct ?? 0;
@@ -1090,7 +1279,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
                     <summary>
                       <div class="other-top">
                         <strong>\${esc(pool.name)}</strong>
-                        <span class="h-pill health-\${ov}">\${pool.available ? '正常可用' : '耗尽'} · \${p5}% ▸ 展开</span>
+                        <span class="h-pill health-\${ov}">\${esc(pool.available ? t.available : t.exhausted)} · \${p5}% ▸ \${esc(t.expandLabel)}</span>
                       </div>
                       <div class="slim-row">
                         <span>7d</span>
@@ -1111,34 +1300,35 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           : '';
 
       board.innerHTML = \`
-        <div class="qb-head" title="按住标题栏可自由拖动看板">
+        <div class="qb-head" title="\${esc(t.dragHeadTitle)}">
           <div class="qb-head-l">
             <span>◔</span>
-            <span class="qb-title">模型额度看板</span>
-            <span class="plan-pill">\${esc(quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Code'))}</span>
-            \${quota.isDemo ? '<span class="demo-pill">演示</span>' : ''}
+            <span class="qb-title">\${esc(t.boardTitle)}</span>
+            <span class="plan-pill">\${esc(quota.planName || (quota.status === 'auth_required' ? t.notSignedInBadge : 'T3 Code'))}</span>
+            \${quota.isDemo ? '<span class="demo-pill">' + esc(t.demoPill) + '</span>' : ''}
           </div>
           <div class="qb-head-r">
-            <button type="button" class="btn \${showAppearPanel ? 'active' : ''}" data-act="toggle-appear">⚙ 外观</button>
-            <button type="button" class="btn" data-act="refresh">↻ 刷新</button>
-            <button type="button" class="btn close" data-act="close" aria-label="关闭">✕</button>
+            <button type="button" class="btn" data-act="toggle-lang" title="\${esc(t.langSwitchTitle)}">\${esc(t.langSwitchBtn)}</button>
+            <button type="button" class="btn \${showAppearPanel ? 'active' : ''}" data-act="toggle-appear">\${esc(t.appearBtn)}</button>
+            <button type="button" class="btn" data-act="refresh">\${esc(t.refreshBtn)}</button>
+            <button type="button" class="btn close" data-act="close" aria-label="\${esc(t.closeAria)}">✕</button>
           </div>
         </div>
         <div class="qb-scroll">
           \${appearHtml}
           <div class="meta-grid">
             <div class="meta-card">
-              <span class="meta-lbl">数据更新时间</span>
+              <span class="meta-lbl">\${esc(t.metaUpdated)}</span>
               <strong class="meta-val">\${esc(updatedStr.slice(0, 5))}</strong>
               <span class="meta-sub">\${esc(updatedStr.slice(6) || '--')}</span>
             </div>
             <div class="meta-card">
-              <span class="meta-lbl">下次自动刷新</span>
+              <span class="meta-lbl">\${esc(t.metaNextRefresh)}</span>
               <strong class="meta-val">\${esc(nextRefClock)}</strong>
               <span class="meta-sub">\${esc(nextRefRemain || '--')}</span>
             </div>
             <div class="meta-card">
-              <span class="meta-lbl">当前额度重置</span>
+              <span class="meta-lbl">\${esc(t.metaActiveReset)}</span>
               <strong class="meta-val">\${esc(resetClock)}</strong>
               <span class="meta-sub">\${esc(resetRemain || '--')}</span>
             </div>
@@ -1148,8 +1338,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           \${othersHtml}
         </div>
         <div class="qb-resize-bar">
-          <span>拖动顶部 ⋮⋮ 或标题栏可自由移动</span>
-          <span class="resize-grip" id="resize-grip" title="按住拖动缩放看板大小">缩放 ↘</span>
+          <span>\${esc(t.footerMoveHint)}</span>
+          <span class="resize-grip" id="resize-grip" title="\${esc(t.resizeTitle)}">\${esc(t.resizeLabel)}</span>
         </div>
       \`;
 
@@ -1158,24 +1348,34 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           e.stopPropagation();
           const act = b.dataset.act;
           if (act === 'close') board.classList.remove('open');
-          else if (act === 'toggle-appear') {
+          else if (act === 'toggle-lang') {
+            setLang(lang === 'en' ? 'zh' : 'en');
+          } else if (act === 'toggle-appear') {
             showAppearPanel = !showAppearPanel;
-            render(currentPayload);
+            render(currentPayload, false);
           } else if (act === 'reset-prefs') {
-            prefs = { ...DEFAULT_PREFS };
+            const keepLang = prefs.lang;
+            prefs = { ...DEFAULT_PREFS, lang: keepLang };
             savePrefs(prefs);
             applyAppearanceTokens();
             applyPositions();
-            render(currentPayload);
+            render(currentPayload, false);
           } else if (act === 'copy-login') {
             navigator.clipboard?.writeText('agy login').catch(() => {});
-            b.textContent = '已复制';
-            setTimeout(() => { b.textContent = '复制 agy login'; }, 1500);
+            b.textContent = t.copied;
+            setTimeout(() => { b.textContent = t.copyLogin; }, 1500);
           } else if (act === 'refresh') {
-            b.textContent = '刷新中...';
+            b.textContent = t.refreshingBtn;
             sendBridge({ type: 'refresh' });
           } else if (act === 'recheck') sendBridge({ type: 'recheck' });
           else if (act === 'toggle-demo') sendBridge({ type: 'toggleDemo' });
+        });
+      });
+
+      board.querySelectorAll('[data-set-lang]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setLang(b.dataset.setLang);
         });
       });
 
@@ -1185,7 +1385,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           prefs.customBg = b.dataset.bgHex;
           savePrefs(prefs);
           applyAppearanceTokens();
-          render(currentPayload);
+          render(currentPayload, false);
         });
       });
 
@@ -1218,12 +1418,12 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     }
 
     const timer = setInterval(() => {
-      if (currentPayload) render(currentPayload);
+      if (currentPayload) render(currentPayload, false);
     }, 15_000);
 
     window.__T3QP_HUD__ = {
       version: VERSION,
-      update: render,
+      update: (data) => render(data, true),
       destroy() {
         clearInterval(timer);
         themeObs.disconnect();

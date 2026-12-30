@@ -310,6 +310,8 @@ export class CdpHudBridge {
     }
     if (msg.type === 'refresh' || msg.type === 'recheck' || msg.type === 'toggleDemo') {
       await this.broadcastLatest({ forceQuota: true, bypassCooldown: msg.type !== 'refresh' });
+    } else if (msg.type === 'setLang') {
+      await this.broadcastLatest({ forceQuota: false, bypassCooldown: false });
     }
   }
 
