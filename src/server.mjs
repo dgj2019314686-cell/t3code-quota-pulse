@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CdpHudBridge, DEFAULT_CDP_PORT } from './cdp-injector.mjs';
 import { collectT3ActiveContext } from './collector.mjs';
 import { buildDemoQuotaSnapshot, QuotaAdapter } from './quota-adapter.mjs';
 
@@ -52,6 +54,17 @@ function saveSettings(patch) {
   fs.mkdirSync(STATE_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2), 'utf8');
   return next;
+}
+
+function openExternalUrl(url) {
+  const platform = process.platform;
+  if (platform === 'win32') {
+    spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  } else if (platform === 'darwin') {
+    spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+  }
 }
 
 function isAllowedOrigin(origin) {
@@ -107,7 +120,7 @@ function buildTampermonkeyScript(origin) {
   return `// ==UserScript==
 // @name         T3 Quota Pulse — 5H / 7D Topbar HUD
 // @namespace    t3code-quota-pulse
-// @version      1.0.0
+// @version      1.1.0
 // @description  在浏览器版 T3 Code (127.0.0.1:3773) 顶栏挂载精密 5H / 7D 剩余额度胶囊，点击弹出仪表盘
 // @match        http://127.0.0.1:3773/*
 // @match        http://localhost:3773/*
@@ -148,7 +161,6 @@ function buildTampermonkeyScript(origin) {
         }
       }
       .pulse { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px rgba(16,185,129,.7); }
-      .sep { opacity: 0.35; }
       .drawer {
         position: fixed; top: 44px; right: 14px; width: 520px; height: 640px; max-height: 85vh;
         border-radius: 18px; overflow: hidden; display: none;
@@ -208,10 +220,14 @@ const MIME_TYPES = {
 export function createAppServer({
   host = '127.0.0.1',
   port = Number(process.env.PORT || process.env.T3_QP_PORT || 4733),
-  userdataDir = process.env.T3_USERDATA_DIR || path.join(os.homedir(), '.t3', 'userdata')
+  userdataDir = process.env.T3_USERDATA_DIR || path.join(os.homedir(), '.t3', 'userdata'),
+  enableCdp = false,
+  cdpPort = DEFAULT_CDP_PORT
 } = {}) {
   const quotaAdapter = new QuotaAdapter({ userdataDir, stateDir: STATE_DIR });
   let settings = loadSettings();
+  let cdpBridge = null;
+  const origin = `http://${host}:${port}`;
 
   async function buildQuotaPayload({ forceQuota = false } = {}) {
     const t3 = collectT3ActiveContext({ userdataDir });
@@ -231,8 +247,9 @@ export function createAppServer({
       configuredProviders: t3.configuredProviders,
       quota,
       settings,
+      cdp: cdpBridge ? { enabled: true, ...cdpBridge.getStatus() } : { enabled: false, cdpPort, attachedCount: 0 },
       server: {
-        origin: `http://${host}:${port}`,
+        origin,
         nextQuotaRefreshAt: new Date(
           (quotaAdapter.lastFetchedAt || Date.now()) + settings.refreshIntervalSec * 1000
         ).toISOString()
@@ -240,9 +257,38 @@ export function createAppServer({
     };
   }
 
+  function applySettingsUpdate(patch) {
+    settings = saveSettings(patch);
+    quotaAdapter.cache = null;
+    if (cdpBridge) {
+      cdpBridge.broadcastLatest({ forceQuota: true }).catch(() => {});
+    }
+    return settings;
+  }
+
+  if (enableCdp) {
+    cdpBridge = new CdpHudBridge({
+      cdpPort,
+      sidecarOrigin: origin,
+      sidecarPort: port,
+      getPayload: buildQuotaPayload,
+      onAction: async (msg) => {
+        if (msg.type === 'toggleDemo') {
+          settings = saveSettings({ quotaDemoPreview: !settings.quotaDemoPreview });
+          quotaAdapter.cache = null;
+        } else if (msg.type === 'recheck') {
+          settings = saveSettings({ quotaDemoPreview: false });
+          quotaAdapter.cache = null;
+        } else if (msg.type === 'openFull') {
+          openExternalUrl(origin);
+        }
+      }
+    });
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url || '/', `http://${host}:${port}`);
+      const url = new URL(req.url || '/', origin);
       const pathname = url.pathname;
 
       if (req.method === 'OPTIONS') {
@@ -253,7 +299,14 @@ export function createAppServer({
       }
 
       if (pathname === '/api/health') {
-        sendJson(req, res, 200, { ok: true, name: 't3code-quota-pulse', version: '1.0.0', host, port });
+        sendJson(req, res, 200, {
+          ok: true,
+          name: 't3code-quota-pulse',
+          version: '1.1.0',
+          host,
+          port,
+          cdp: cdpBridge ? { enabled: true, ...cdpBridge.getStatus() } : { enabled: false, cdpPort, attachedCount: 0 }
+        });
         return;
       }
 
@@ -272,9 +325,8 @@ export function createAppServer({
 
       if (pathname === '/api/settings' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        settings = saveSettings(body);
-        quotaAdapter.cache = null;
-        sendJson(req, res, 200, { ok: true, settings });
+        const next = applySettingsUpdate(body);
+        sendJson(req, res, 200, { ok: true, settings: next });
         return;
       }
 
@@ -284,7 +336,7 @@ export function createAppServer({
           'Content-Type': 'application/javascript; charset=utf-8',
           'Cache-Control': 'no-store'
         });
-        res.end(buildTampermonkeyScript(`http://${host}:${port}`));
+        res.end(buildTampermonkeyScript(origin));
         return;
       }
 
@@ -306,11 +358,11 @@ export function createAppServer({
     }
   });
 
-  return { server, host, port };
+  return { server, host, port, origin, cdpBridge };
 }
 
 export function startServer(options = {}) {
-  const { server, host, port } = createAppServer(options);
+  const { server, host, port, origin, cdpBridge } = createAppServer(options);
   return new Promise((resolve, reject) => {
     server.on('error', (err) => {
       if (err?.code === 'EADDRINUSE') {
@@ -320,12 +372,12 @@ export function startServer(options = {}) {
       reject(err);
     });
     server.listen(port, host, () => {
-      resolve({ server, host, port, origin: `http://${host}:${port}` });
+      if (cdpBridge) cdpBridge.start();
+      resolve({ server, host, port, origin, cdpBridge });
     });
   });
 }
 
-// Run directly when invoked via `node src/server.mjs`
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const { origin } = await startServer();
   console.log(`[t3-quota-pulse] Running at ${origin}`);

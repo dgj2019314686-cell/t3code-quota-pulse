@@ -1,7 +1,7 @@
 {
   "name": "t3code-quota-pulse",
-  "version": "1.0.0",
-  "description": "Zero-intrusion 5-hour & weekly (7-day) model quota HUD and Sidecar monitor for T3 Code",
+  "version": "1.1.0",
+  "description": "Zero-intrusion 5-hour & weekly (7-day) model quota HUD for T3 Code Desktop (Route 2A CDP In-App Titlebar + Web Sidecar)",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -11,6 +11,8 @@
     "start": "node ./bin/cli.mjs",
     "start:open": "node ./bin/cli.mjs --open",
     "start:bar": "node ./bin/cli.mjs --open --bar",
+    "launch:t3": "node ./bin/cli.mjs --launch-t3",
+    "attach": "node ./bin/cli.mjs --attach",
     "check": "node ./src/check.mjs",
     "test": "node --test ./tests/*.test.mjs"
   },
@@ -21,7 +23,8 @@
     "monitor",
     "dashboard",
     "sidecar",
-    "telemetry"
+    "cdp",
+    "electron-hud"
   ],
   "engines": {
     "node": ">=22.5.0"
