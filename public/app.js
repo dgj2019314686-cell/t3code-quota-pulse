@@ -1,4 +1,3 @@
-// Conditional polyfills per Modern Web Guidance
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
   import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js').catch(() => {});
 }
@@ -6,11 +5,12 @@ if (!('commandForElement' in HTMLButtonElement.prototype)) {
   import('https://esm.run/invokers-polyfill').catch(() => {});
 }
 
+const TOP_RING_C = 2 * Math.PI * 8.5;
+const MINI_RING_C = 2 * Math.PI * 6.4;
 const params = new URLSearchParams(window.location.search);
 
 const state = {
   data: null,
-  selectedPoolIndex: 0,
   nextRefreshMs: null,
   barMode: params.get('mode') === 'bar',
   embedMode: params.get('embed') === '1'
@@ -19,8 +19,7 @@ const state = {
 if (state.barMode) document.body.classList.add('mode-bar');
 if (state.embedMode) document.body.classList.add('mode-embed');
 
-// ==================== Helpers ====================
-function escapeHtml(str) {
+function esc(str) {
   return String(str ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -29,7 +28,7 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
-function fmtClockDateTime(iso) {
+function fmtDateTime(iso) {
   if (!iso) return '--';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '--';
@@ -45,17 +44,32 @@ function fmtShortReset(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function fmtCountdown(ms) {
+function fmtCountdownZh(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return '--';
   const sec = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  if (d > 0) return `${d}天 ${h}小时`;
-  if (h > 0) return `${h}小时 ${m}分`;
-  if (m > 0) return `${m}分 ${s}秒`;
+  if (d > 0) return `${d}天${h}小时`;
+  if (h > 0) return `${h}小时${m}分`;
+  if (m > 0) return `${m}分${s}秒`;
   return `${s}秒`;
+}
+
+function resolveHealth(win) {
+  const h = win?.healthLevel;
+  if (h === 'safe' || h === 'warn' || h === 'danger') return h;
+  const pct = win?.remainingPct;
+  if (pct === null || pct === undefined) return 'unknown';
+  if (pct <= 15) return 'danger';
+  if (pct <= 35) return 'warn';
+  return 'safe';
+}
+
+function worstHealth(a, b) {
+  const rank = { danger: 3, warn: 2, safe: 1, unknown: 0 };
+  return (rank[a] || 0) >= (rank[b] || 0) ? a : b;
 }
 
 let toastTimer = null;
@@ -65,12 +79,11 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add('is-show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-show'), 2200);
+  toastTimer = setTimeout(() => el.classList.remove('is-show'), 2000);
 }
 
-// ==================== Theme Sync ====================
+// Theme sync
 const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-
 function getStoredTheme() {
   try {
     const v = localStorage.getItem('t3qp-color-scheme');
@@ -79,25 +92,22 @@ function getStoredTheme() {
     return 'system';
   }
 }
-
 function applyTheme(mode) {
   if (colorSchemeMeta) colorSchemeMeta.content = mode === 'light' || mode === 'dark' ? mode : 'light dark';
   try {
     if (mode === 'light' || mode === 'dark') localStorage.setItem('t3qp-color-scheme', mode);
     else localStorage.removeItem('t3qp-color-scheme');
   } catch {}
-  const glyph = document.getElementById('theme-glyph');
-  if (glyph) glyph.textContent = mode === 'light' ? '☀' : mode === 'dark' ? '☾' : '◐';
+  document.getElementById('theme-glyph').textContent = mode === 'light' ? '☀' : mode === 'dark' ? '☾' : '◐';
   document.querySelectorAll('[data-theme-set]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.themeSet === mode);
   });
 }
-
 window.addEventListener('storage', (e) => {
   if (e.key === 't3qp-color-scheme') applyTheme(getStoredTheme());
 });
 
-// ==================== Top-Layer Exit Fallback ====================
+// Top-layer helpers
 let supportsDisplayTransition;
 function canTransitionDisplay() {
   if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
@@ -111,11 +121,9 @@ function canTransitionDisplay() {
   probe.remove();
   return supportsDisplayTransition;
 }
-
 function supportsTopLayerExit() {
   return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
 }
-
 async function closeTopLayer(el, isDialog, returnFocus) {
   if (!el) return;
   if (!supportsTopLayerExit()) {
@@ -142,7 +150,6 @@ const settingsTriggerBtn = document.getElementById('btn-settings');
 barPopover?.addEventListener('toggle', (e) => {
   hudCapsuleBtn?.setAttribute('aria-expanded', String(e.newState === 'open'));
 });
-
 document.getElementById('btn-pop-close')?.addEventListener('click', (e) => {
   if (!supportsTopLayerExit()) {
     e.preventDefault();
@@ -151,21 +158,15 @@ document.getElementById('btn-pop-close')?.addEventListener('click', (e) => {
     requestAnimationFrame(() => hudCapsuleBtn?.focus?.());
   }
 });
-
 settingsDialog?.addEventListener('cancel', (e) => {
   if (!supportsTopLayerExit()) {
     e.preventDefault();
     closeTopLayer(settingsDialog, true, settingsTriggerBtn);
   }
 });
-
-// Close modal on backdrop click (light dismiss)
 settingsDialog?.addEventListener('click', (e) => {
-  if (e.target === settingsDialog) {
-    closeTopLayer(settingsDialog, true, settingsTriggerBtn);
-  }
+  if (e.target === settingsDialog) closeTopLayer(settingsDialog, true, settingsTriggerBtn);
 });
-
 if (!('commandForElement' in HTMLButtonElement.prototype)) {
   hudCapsuleBtn?.addEventListener('click', () => barPopover?.togglePopover?.());
   settingsTriggerBtn?.addEventListener('click', () => settingsDialog?.showModal?.());
@@ -174,352 +175,296 @@ if (!('commandForElement' in HTMLButtonElement.prototype)) {
   );
 }
 
-// ==================== SVG 240° Dual-Ring Precision Gauge ====================
-function polarToCartesian(cx, cy, r, angleDeg) {
-  const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+// ACV Renderers
+function miniRingSvg(pct, health) {
+  const f = pct == null ? 0 : Math.max(0, Math.min(1, pct / 100));
+  const off = (MINI_RING_C * (1 - f)).toFixed(2);
+  return `
+    <svg class="mini-ring" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+      <circle class="ring-tr" cx="8" cy="8" r="6.4" />
+      <circle class="ring-fg health-${health}" cx="8" cy="8" r="6.4" stroke-dasharray="${MINI_RING_C.toFixed(2)}" stroke-dashoffset="${off}" />
+    </svg>
+  `;
 }
 
-function describeArc(cx, cy, r, startAngle, endAngle) {
-  const start = polarToCartesian(cx, cy, r, endAngle);
-  const end = polarToCartesian(cx, cy, r, startAngle);
-  const largeArc = endAngle - startAngle <= 180 ? '0' : '1';
-  return `M ${end.x.toFixed(2)} ${end.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${start.x.toFixed(2)} ${start.y.toFixed(2)}`;
-}
-
-// 240° arc sweeping from -120° to +120°
-const OUTER_R = 82;
-const INNER_R = 65;
-const SWEEP_DEG = 240;
-const OUTER_LEN = (2 * Math.PI * OUTER_R * SWEEP_DEG) / 360;
-const INNER_LEN = (2 * Math.PI * INNER_R * SWEEP_DEG) / 360;
-const OUTER_ARC_D = describeArc(112, 98, OUTER_R, -120, 120);
-const INNER_ARC_D = describeArc(112, 98, INNER_R, -120, 120);
-
-function gradientForStatus(status) {
-  if (status === 'generous') return 'url(#grad-generous)';
-  if (status === 'balanced') return 'url(#grad-balanced)';
-  if (status === 'tight') return 'url(#grad-tight)';
-  if (status === 'critical') return 'url(#grad-critical)';
-  return 'url(#grad-unknown)';
-}
-
-function renderSegmentedHudBar(remainingPct, timeRemainingPct, status) {
-  const pct = remainingPct == null ? 0 : Math.max(0, Math.min(100, remainingPct));
-  const toneClass =
-    status === 'critical'
-      ? 'tone-critical'
-      : status === 'tight'
-        ? 'tone-tight'
-        : status === 'balanced'
-          ? 'tone-balanced'
-          : '';
-
-  const cells = [];
+function segBarHtml(pct, timePct, health) {
+  const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+  let cells = '';
   for (let i = 0; i < 20; i += 1) {
-    const fill = Math.max(0, Math.min(100, ((pct - i * 5) / 5) * 100));
-    cells.push(
-      `<div class="seg-cell">${fill > 0 ? `<div class="seg-cell-fill ${toneClass}" style="width:${fill}%"></div>` : ''}</div>`
-    );
+    const fill = Math.max(0, Math.min(100, ((v - i * 5) / 5) * 100));
+    cells += `<div class="seg-cell">${fill > 0 ? `<div class="seg-fill health-${health}" style="width:${fill}%"></div>` : ''}</div>`;
   }
-  const timePct = timeRemainingPct == null ? null : Math.max(0, Math.min(100, timeRemainingPct));
-
+  const tPct = timePct == null ? null : Math.max(0, Math.min(100, timePct));
   return `
-    <div class="hud-bar-wrap">
-      <div class="seg-bar">${cells.join('')}</div>
-      <div class="time-rail">
-        <div class="time-rail-fill" style="width:${timePct ?? 0}%"></div>
-        ${timePct !== null ? `<div class="time-cursor" style="left:${timePct}%" title="时间剩余 ${timePct}%"></div>` : ''}
-      </div>
+    <div class="seg-bar">${cells}</div>
+    <div class="pace-rail">
+      <div class="pace-rail-fill health-${health}" style="width:${v}%"></div>
+      ${tPct !== null ? `<div class="pace-marker" style="left:${tPct}%" title="剩余时间位置 ${tPct}%"></div>` : ''}
     </div>
   `;
 }
 
-function renderHeroGaugeCard({ kicker, title, win, poolName }) {
-  const w = win || {};
-  const hasVal = w.remainingPct !== null && w.remainingPct !== undefined;
-  const remRatio = hasVal ? Math.max(0, Math.min(1, w.remainingPct / 100)) : 0;
-  const timeRatio = w.timeRemainingPct != null ? Math.max(0, Math.min(1, w.timeRemainingPct / 100)) : 0;
-  const outerOffset = OUTER_LEN * (1 - remRatio);
-  const innerOffset = INNER_LEN * (1 - timeRatio);
-  const status = w.paceStatus || 'unknown';
-
-  return `
-    <div class="hero-top">
-      <div>
-        <span class="kicker">${escapeHtml(kicker)}</span>
-        <h2>${escapeHtml(title)}</h2>
-      </div>
-      <span class="pace-badge pace-${escapeHtml(status)}">${escapeHtml(w.paceLabel || '待同步')}</span>
-    </div>
-
-    <div class="gauge-stage">
-      <svg class="gauge-svg" viewBox="0 0 224 162" role="img" aria-label="${escapeHtml(title)}剩余 ${hasVal ? w.remainingPct + '%' : '未知'}">
-        <path class="gauge-track-outer" d="${OUTER_ARC_D}" />
-        <path
-          class="gauge-fill-outer"
-          d="${OUTER_ARC_D}"
-          stroke="${gradientForStatus(status)}"
-          stroke-dasharray="${OUTER_LEN.toFixed(2)}"
-          stroke-dashoffset="${outerOffset.toFixed(2)}"
-        />
-        <path class="gauge-track-inner" d="${INNER_ARC_D}" />
-        <path
-          class="gauge-fill-inner"
-          d="${INNER_ARC_D}"
-          stroke-dasharray="${INNER_LEN.toFixed(2)}"
-          stroke-dashoffset="${innerOffset.toFixed(2)}"
-        />
-      </svg>
-      <div class="gauge-center">
-        <div class="gauge-pct">${hasVal ? w.remainingPct : '--'}<small>%</small></div>
-        <div class="gauge-sub">${escapeHtml(poolName || '剩余额度')}</div>
-      </div>
-    </div>
-
-    <div class="gauge-legend">
-      <span><i class="leg-dot" style="background:var(--emerald)"></i>外环 · 剩余额度 ${hasVal ? w.remainingPct + '%' : '--'}</span>
-      <span><i class="leg-dot" style="background:var(--fg-muted)"></i>内环 · 剩余时间 ${w.timeRemainingPct != null ? w.timeRemainingPct + '%' : '--'}</span>
-    </div>
-
-    ${renderSegmentedHudBar(w.remainingPct, w.timeRemainingPct, status)}
-
-    <div class="hero-footer">
-      <div class="hero-stats">
-        <span>重置时间 <strong>${fmtShortReset(w.resetAt)}</strong></span>
-        <span data-reset-iso="${escapeHtml(w.resetAt || '')}">倒计时 <strong>${fmtCountdown(w.msUntilReset)}</strong></span>
-      </div>
-      <p class="hero-insight">${escapeHtml(w.insight || '连接官方 agy CLI 后实时计算消耗节奏')}</p>
-    </div>
-  `;
-}
-
-// ==================== Main Render ====================
-function renderAll(data) {
-  state.data = data;
-  state.nextRefreshMs = data.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
-
-  const quota = data.quota || {};
+function buildBoardMarkup(data) {
+  const quota = data?.quota || {};
   const pools = Array.isArray(quota.pools) ? quota.pools : [];
-  if (state.selectedPoolIndex >= pools.length) state.selectedPoolIndex = 0;
-  const activePool = pools[state.selectedPoolIndex] || null;
-  const activeModel = data.activeModel || null;
+  const primary = pools[0] || null;
+  const others = pools.slice(1);
+  const activeModelName = data?.activeModel?.modelDisplayName || primary?.models?.[0]?.name || 'Antigravity';
 
-  // Header
-  document.getElementById('top-plan-badge').textContent =
-    quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : '待连接');
-  document.getElementById('top-demo-badge').hidden = !quota.isDemo;
-  document.getElementById('top-active-model').textContent = activeModel
-    ? `T3 Code 当前模型 · ${activeModel.modelDisplayName}${activeModel.reasoningEffort ? ` (${activeModel.reasoningEffort})` : ''}`
-    : '等待检测 T3 Code 活跃会话';
+  const resetText = primary?.fiveHour?.resetAt
+    ? `${fmtShortReset(primary.fiveHour.resetAt)} (${fmtCountdownZh(primary.fiveHour.msUntilReset)})`
+    : '--';
 
-  // HUD capsule
-  const p5 = activePool?.fiveHour?.remainingPct;
-  const p7 = activePool?.weekly?.remainingPct;
-  document.getElementById('hud-5h-val').textContent = p5 != null ? `${p5}%` : '--%';
-  document.getElementById('hud-7d-val').textContent = p7 != null ? `${p7}%` : '--%';
-  document.getElementById('hud-reset-val').textContent = activePool?.fiveHour?.resetAt
-    ? `5H 重置 ${fmtCountdown(activePool.fiveHour.msUntilReset)}`
-    : quota.status === 'auth_required'
-      ? '需 agy login'
-      : '重置 --';
+  const authHtml =
+    quota.status !== 'ok'
+      ? `
+        <div class="auth-box">
+          <div>${esc(quota.statusMessage || '请在终端运行 agy login 完成登录。')}</div>
+          <div class="auth-acts">
+            ${quota.status === 'auth_required' ? '<button type="button" class="tb-btn" data-act="copy-login">复制 agy login</button>' : ''}
+            <button type="button" class="tb-btn primary" data-act="recheck">我已登录，立即刷新</button>
+            <button type="button" class="tb-btn" data-act="toggle-demo">${quota.isDemo ? '退出演示预览' : '演示预览'}</button>
+          </div>
+        </div>
+      `
+      : '';
 
-  const dot = document.getElementById('hud-pulse-dot');
-  dot.className = 'pulse-dot';
-  if (!activePool) dot.classList.add('is-idle');
-  else if (activePool.fiveHour?.paceStatus === 'critical') dot.classList.add('is-danger');
-  else if (activePool.fiveHour?.paceStatus === 'tight') dot.classList.add('is-warn');
-
-  // Auth banner
-  const banner = document.getElementById('auth-banner');
-  const demoBtn = document.getElementById('btn-toggle-demo');
-  if (quota.status !== 'ok') {
-    banner.hidden = false;
-    document.getElementById('auth-banner-title').textContent = quota.isDemo
-      ? '当前处于样式演示模式（非真实账号余量）'
-      : '一键完成 agy 登录，开启真实 5 小时 / 一周剩余额度监控';
-    document.getElementById('auth-banner-desc').textContent = quota.statusMessage || '';
-    document.getElementById('auth-cmd-box').hidden = quota.status !== 'auth_required';
-    demoBtn.textContent = quota.isDemo ? '退出演示（切回真实检测）' : '预览仪表盘效果';
-  } else {
-    banner.hidden = true;
-  }
-
-  // Hero Gauges
-  document.getElementById('card-5h').innerHTML = renderHeroGaugeCard({
-    kicker: '5-HOUR BURST WINDOW',
-    title: '5 小时限额',
-    win: activePool?.fiveHour || null,
-    poolName: activePool?.name || '等待连接额度源'
-  });
-
-  document.getElementById('card-7d').innerHTML = renderHeroGaugeCard({
-    kicker: '7-DAY ROLLING WINDOW',
-    title: '每周限额',
-    win: activePool?.weekly || null,
-    poolName: activePool?.name || '等待连接额度源'
-  });
-
-  // Pool Switcher
-  const poolListEl = document.getElementById('pool-list');
-  if (pools.length > 0) {
-    poolListEl.innerHTML = pools
-      .map((pool, idx) => {
-        const v5 = pool.fiveHour?.remainingPct ?? 0;
-        const v7 = pool.weekly?.remainingPct ?? 0;
+  let primaryHtml = '';
+  if (primary) {
+    const w7 = primary.weekly || {};
+    const w5 = primary.fiveHour || {};
+    const h7 = resolveHealth(w7);
+    const h5 = resolveHealth(w5);
+    const overall = worstHealth(h5, h7);
+    const activeLower = activeModelName.toLowerCase();
+    const chipsHtml = (primary.models || [])
+      .map((m) => {
+        const name = typeof m === 'string' ? m : m.name;
+        const isCur = activeLower && name && activeLower.includes(name.toLowerCase().replace(/^gemini\s+/, ''));
         return `
-          <button type="button" class="pool-btn ${idx === state.selectedPoolIndex ? 'is-selected' : ''}" data-pool-idx="${idx}">
-            <div class="pool-btn-top">
-              <span class="pool-btn-name">${escapeHtml(pool.name)}</span>
-              <span class="pace-badge pace-${escapeHtml(pool.fiveHour?.paceStatus || 'unknown')}" style="font-size:10.5px;padding:1px 7px">
-                ${pool.available ? '可用' : '耗尽'}
-              </span>
-            </div>
-            <div class="pool-mini-row">
-              <span>5H</span>
-              <div class="pool-mini-track"><div class="pool-mini-fill" style="width:${v5}%"></div></div>
-              <span>${pool.fiveHour?.remainingPct ?? '--'}%</span>
-            </div>
-            <div class="pool-mini-row">
-              <span>7D</span>
-              <div class="pool-mini-track"><div class="pool-mini-fill" style="width:${v7}%"></div></div>
-              <span>${pool.weekly?.remainingPct ?? '--'}%</span>
-            </div>
-          </button>
+          <span class="chip ${isCur ? 'cur' : ''}">
+            <span>${esc(name)}</span>
+            ${m.efforts ? `<span class="chip-eff">(${esc(m.efforts)})</span>` : ''}
+            ${m.badge ? `<span class="chip-tag">${esc(m.badge)}</span>` : ''}
+          </span>
         `;
       })
       .join('');
 
-    poolListEl.querySelectorAll('[data-pool-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextIdx = Number(btn.dataset.poolIdx);
-        if (nextIdx !== state.selectedPoolIndex) {
-          state.selectedPoolIndex = nextIdx;
-          renderAll(state.data);
-          showToast(`已切换至 ${pools[nextIdx]?.name}`);
-        }
-      });
-    });
-  } else {
-    poolListEl.innerHTML = '<div class="empty-note">登录官方 <code>agy</code> CLI 或开启演示预览后，此处将列出所有共享额度池。</div>';
+    primaryHtml = `
+      <div class="pool-card">
+        <div class="pool-top">
+          <div>
+            <div class="pool-kicker">当前会话模型</div>
+            <div class="pool-model">${esc(activeModelName)}</div>
+            <div class="pool-name">${esc(primary.name)}</div>
+          </div>
+          <div class="pills">
+            <span class="h-pill health-${primary.available ? 'safe' : 'danger'}">${primary.available ? '正常可用' : '额度耗尽'}</span>
+            <span class="h-pill health-${overall}">节奏 · ${esc(w5.paceLabel || '--')}</span>
+          </div>
+        </div>
+        ${primary.notice ? `<div class="notice-box">Notice: ${esc(primary.notice)}</div>` : ''}
+
+        <div class="win-blk">
+          <div class="win-head">
+            <span class="win-title">${miniRingSvg(w7.remainingPct, h7)} 每周限额</span>
+            <span class="win-val">${w7.remainingPct ?? '--'}% · ${fmtShortReset(w7.resetAt)} (${fmtCountdownZh(w7.msUntilReset)})</span>
+          </div>
+          ${segBarHtml(w7.remainingPct, w7.timeRemainingPct, h7)}
+          <div class="win-foot">
+            <span>${fmtCountdownZh(w7.msUntilReset)}后重置 · 剩余时间 ${w7.timeRemainingPct ?? '--'}%</span>
+            <span class="h-pill health-${h7}">${esc(w7.paceLabel || '--')}</span>
+          </div>
+        </div>
+
+        <div class="win-blk">
+          <div class="win-head">
+            <span class="win-title">${miniRingSvg(w5.remainingPct, h5)} 5小时限额</span>
+            <span class="win-val">${w5.remainingPct ?? '--'}% · ${fmtShortReset(w5.resetAt)} (${fmtCountdownZh(w5.msUntilReset)})</span>
+          </div>
+          ${segBarHtml(w5.remainingPct, w5.timeRemainingPct, h5)}
+          <div class="win-foot">
+            <span>${fmtCountdownZh(w5.msUntilReset)}后重置 · 剩余时间 ${w5.timeRemainingPct ?? '--'}%</span>
+            <span class="h-pill health-${h5}">${esc(w5.paceLabel || '--')}</span>
+          </div>
+        </div>
+
+        ${chipsHtml ? `<div class="chips">${chipsHtml}</div>` : ''}
+      </div>
+    `;
   }
 
-  // Models Matrix
-  const models = activePool?.models || [];
-  document.getElementById('models-card-title').textContent = activePool ? `${activePool.name}` : '当前池模型矩阵';
-  document.getElementById('models-count-chip').textContent = `${models.length} 个模型`;
-  const noticeEl = document.getElementById('pool-notice');
-  if (activePool?.notice) {
-    noticeEl.hidden = false;
-    noticeEl.textContent = `Notice: ${activePool.notice}`;
-  } else {
-    noticeEl.hidden = true;
-  }
-
-  const activeNameLower = (activeModel?.modelDisplayName || '').toLowerCase();
-  document.getElementById('model-matrix').innerHTML =
-    models.length > 0
-      ? models
-          .map((m) => {
-            const name = typeof m === 'string' ? m : m.name;
-            const isCurrent =
-              activeNameLower &&
-              name &&
-              activeNameLower.includes(name.toLowerCase().replace(/^gemini\s+/, ''));
+  const othersHtml =
+    others.length > 0
+      ? `
+        <div class="sec-head">
+          <span>其他共享额度池</span>
+          <small>点击可查看详情（不切换当前会话模型）</small>
+        </div>
+        ${others
+          .map((pool) => {
+            const p7 = pool.weekly?.remainingPct ?? 0;
+            const p5 = pool.fiveHour?.remainingPct ?? 0;
+            const h7 = resolveHealth(pool.weekly);
+            const h5 = resolveHealth(pool.fiveHour);
+            const ov = worstHealth(h5, h7);
+            const mChips = (pool.models || [])
+              .map((m) => `<span class="chip">${esc(typeof m === 'string' ? m : m.name)}</span>`)
+              .join('');
             return `
-              <span class="model-pill ${isCurrent ? 'is-active' : ''}">
-                ${isCurrent ? '<span class="pulse-dot" style="width:6px;height:6px"></span>' : ''}
-                <span>${escapeHtml(name)}</span>
-                ${m.efforts ? `<span class="model-eff">${escapeHtml(m.efforts)}</span>` : ''}
-                ${m.badge ? `<span class="model-tag">${escapeHtml(m.badge)}</span>` : ''}
-              </span>
+              <details class="other-pool">
+                <summary>
+                  <div class="other-top">
+                    <strong>${esc(pool.name)}</strong>
+                    <span class="h-pill health-${ov}">${pool.available ? '正常可用' : '耗尽'} · ${p5}% ▸ 展开</span>
+                  </div>
+                  <div class="slim-row">
+                    <span>7d</span>
+                    <div class="slim-tr"><div class="slim-fg health-${h7}" style="width:${p7}%"></div></div>
+                    <strong>${p7}%</strong>
+                  </div>
+                  <div class="slim-row">
+                    <span>5h</span>
+                    <div class="slim-tr"><div class="slim-fg health-${h5}" style="width:${p5}%"></div></div>
+                    <strong>${p5}%</strong>
+                  </div>
+                </summary>
+                ${mChips ? `<div class="chips">${mChips}</div>` : ''}
+              </details>
             `;
           })
-          .join('')
-      : '<div class="empty-note">暂无同池模型列表</div>';
+          .join('')}
+      `
+      : '';
 
-  // Telemetry meta card
-  document.getElementById('meta-updated').textContent = fmtClockDateTime(quota.updatedAt || data.collectedAt);
-  document.getElementById('meta-t3-model').textContent = activeModel?.modelDisplayName || '未检测到';
-  const providers = data.configuredProviders || [];
-  document.getElementById('meta-providers').textContent =
-    providers.length > 0 ? `${providers.length} 个 (${providers.map((p) => p.driver).slice(0, 2).join(', ')})` : '0 个';
+  const legendStrip = `
+    <div class="legend-strip">
+      <span>健康色说明</span>
+      <span class="legend-dots">
+        <span class="l-dot"><i style="background:var(--c-safe)"></i>安全</span>
+        <span class="l-dot"><i style="background:var(--c-warn)"></i>轻微不健康</span>
+        <span class="l-dot"><i style="background:var(--c-danger)"></i>危险</span>
+      </span>
+    </div>
+  `;
 
-  // Mini-bar Popover content
-  document.getElementById('pop-pool-name').textContent = activePool ? `${activePool.name} · 额度速览` : '模型额度速览';
-  document.getElementById('pop-content').innerHTML = activePool
-    ? `
-      <div class="pop-row">
-        <div class="pop-row-head">
-          <span>5 小时限额</span>
-          <span>${activePool.fiveHour?.remainingPct ?? '--'}% · ${fmtCountdown(activePool.fiveHour?.msUntilReset)}后重置</span>
-        </div>
-        ${renderSegmentedHudBar(activePool.fiveHour?.remainingPct, activePool.fiveHour?.timeRemainingPct, activePool.fiveHour?.paceStatus)}
+  return `
+    <div class="meta-grid">
+      <div class="meta-card">
+        <span class="meta-lbl">数据更新时间</span>
+        <strong class="meta-val">${fmtDateTime(quota.updatedAt || data?.collectedAt)}</strong>
       </div>
-      <div class="pop-row">
-        <div class="pop-row-head">
-          <span>每周限额（7D）</span>
-          <span>${activePool.weekly?.remainingPct ?? '--'}% · ${fmtCountdown(activePool.weekly?.msUntilReset)}后重置</span>
-        </div>
-        ${renderSegmentedHudBar(activePool.weekly?.remainingPct, activePool.weekly?.timeRemainingPct, activePool.weekly?.paceStatus)}
+      <div class="meta-card">
+        <span class="meta-lbl">下次自动刷新</span>
+        <strong class="meta-val" data-next-refresh="1">--</strong>
       </div>
-    `
-    : `<div class="empty-note">${escapeHtml(quota.statusMessage || '尚未连接额度源')}</div>`;
+      <div class="meta-card">
+        <span class="meta-lbl">当前额度重置</span>
+        <strong class="meta-val">${esc(resetText)}</strong>
+      </div>
+    </div>
+    ${authHtml}
+    ${primaryHtml}
+    ${othersHtml}
+    ${legendStrip}
+  `;
+}
 
-  // Sync Settings Modal inputs & diagnostics
+function wireBoard(container) {
+  container.querySelectorAll('[data-act]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const act = b.dataset.act;
+      if (act === 'copy-login') {
+        navigator.clipboard?.writeText('agy login').catch(() => {});
+        showToast('已复制: agy login');
+      } else if (act === 'recheck') {
+        await patchSettings({ quotaDemoPreview: false }, '已重新检测官方 agy 状态');
+      } else if (act === 'toggle-demo') {
+        const next = !Boolean(state.data?.settings?.quotaDemoPreview);
+        await patchSettings({ quotaDemoPreview: next }, next ? '已开启演示预览' : '已切回真实数据');
+      }
+    });
+  });
+}
+
+function renderAll(data) {
+  state.data = data;
+  state.nextRefreshMs = data.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
+
+  const quota = data?.quota || {};
+  const primary = quota.pools?.[0] || null;
+
+  document.getElementById('top-plan-badge').textContent =
+    quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Code');
+  document.getElementById('top-demo-badge').hidden = !quota.isDemo;
+
+  const ringFg = document.getElementById('top-ring-fg');
+  ringFg.setAttribute('stroke-dasharray', TOP_RING_C.toFixed(2));
+  if (primary) {
+    const p5 = primary.fiveHour?.remainingPct;
+    const p7 = primary.weekly?.remainingPct;
+    const overall = worstHealth(resolveHealth(primary.fiveHour), resolveHealth(primary.weekly));
+    document.getElementById('hud-5h-val').textContent = `5h ${p5 ?? '--'}%`;
+    document.getElementById('hud-7d-val').textContent = `7d ${p7 ?? '--'}%`;
+    const frac = p5 != null ? Math.max(0, Math.min(1, p5 / 100)) : 0;
+    ringFg.setAttribute('class', `ring-fg health-${overall}`);
+    ringFg.setAttribute('stroke-dashoffset', (TOP_RING_C * (1 - frac)).toFixed(2));
+  } else {
+    document.getElementById('hud-5h-val').textContent = quota.status === 'auth_required' ? '需登录' : '5h --';
+    document.getElementById('hud-7d-val').textContent = '7d --';
+    ringFg.setAttribute('class', 'ring-fg health-unknown');
+    ringFg.setAttribute('stroke-dashoffset', TOP_RING_C.toFixed(2));
+  }
+
+  const markup = buildBoardMarkup(data);
+  const inlineEl = document.getElementById('inline-board');
+  const popEl = document.getElementById('pop-board');
+  inlineEl.innerHTML = markup;
+  popEl.innerHTML = markup;
+  wireBoard(inlineEl);
+  wireBoard(popEl);
+
+  // Sync settings modal
   const s = data.settings || {};
   const secInput = document.getElementById('input-refresh-sec');
   const dirInput = document.getElementById('input-agy-dir');
-  const demoInput = document.getElementById('input-demo');
   if (document.activeElement !== secInput) secInput.value = String(s.refreshIntervalSec || 300);
   if (document.activeElement !== dirInput) dirInput.value = s.agyDataDir || '';
-  demoInput.checked = Boolean(s.quotaDemoPreview);
+  document.getElementById('input-demo').checked = Boolean(s.quotaDemoPreview);
   document.getElementById('diag-pre').textContent = quota.rawPreview
     ? typeof quota.rawPreview === 'string'
       ? quota.rawPreview
       : JSON.stringify(quota.rawPreview, null, 2)
-    : `当前状态: ${quota.status || 'unknown'}\n${quota.statusMessage || ''}`;
+    : `状态: ${quota.status || 'unknown'}\n${quota.statusMessage || ''}`;
 
-  tickCountdowns();
+  tickCountdown();
 }
 
-function tickCountdowns() {
-  if (state.nextRefreshMs) {
-    const rem = state.nextRefreshMs - Date.now();
-    const el = document.getElementById('meta-next-refresh');
-    if (el) {
-      el.textContent = rem <= 0 ? '即将刷新...' : `${fmtCountdown(rem)} 后`;
-    }
-    if (rem <= 0) {
-      fetchQuota({ force: false });
-    }
-  }
-
-  document.querySelectorAll('[data-reset-iso]').forEach((el) => {
-    const iso = el.dataset.resetIso;
-    if (!iso) return;
-    const ms = Math.max(0, Date.parse(iso) - Date.now());
-    el.innerHTML = `倒计时 <strong>${fmtCountdown(ms)}</strong>`;
+function tickCountdown() {
+  if (!state.nextRefreshMs) return;
+  const rem = state.nextRefreshMs - Date.now();
+  const clock = fmtDateTime(new Date(state.nextRefreshMs).toISOString()).slice(6);
+  const txt = rem <= 0 ? `${clock} (刷新中)` : `${clock} (${fmtCountdownZh(rem)})`;
+  document.querySelectorAll('[data-next-refresh]').forEach((el) => {
+    el.textContent = txt;
   });
+  if (rem <= 0) fetchQuota({ force: false });
 }
 
-// ==================== Fetching ====================
 let inFlight = false;
 async function fetchQuota({ force = false, notify = false } = {}) {
   if (inFlight) return;
   inFlight = true;
-  const spinIcon = document.getElementById('ico-refresh');
-  spinIcon?.classList.add('spinning');
   try {
     const res = await fetch(`/api/quota${force ? '?force=1' : ''}`);
     const data = await res.json();
     renderAll(data);
-    if (notify) showToast(data.quota?.status === 'ok' ? '已刷新真实额度' : '状态已刷新');
+    if (notify) showToast('已刷新');
   } catch (err) {
     showToast(`刷新失败: ${err.message}`);
   } finally {
     inFlight = false;
-    setTimeout(() => spinIcon?.classList.remove('spinning'), 300);
   }
 }
 
@@ -533,45 +478,22 @@ async function patchSettings(patch, toastText) {
   if (toastText) showToast(toastText);
 }
 
-// ==================== Events & Keyboard Shortcuts ====================
 function toggleBarMode() {
   state.barMode = !state.barMode;
   document.body.classList.toggle('mode-bar', state.barMode);
-  document.getElementById('label-mode-bar').textContent = state.barMode ? '完整面板' : '迷你条';
+  document.getElementById('label-mode-bar').textContent = state.barMode ? '完整看板' : '迷你条';
 }
 
 document.getElementById('btn-mode-bar').addEventListener('click', toggleBarMode);
 document.getElementById('btn-refresh').addEventListener('click', () => fetchQuota({ force: true, notify: true }));
-
 document.getElementById('btn-theme').addEventListener('click', () => {
   const cur = getStoredTheme();
   const next = cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system';
   applyTheme(next);
-  showToast(next === 'light' ? '已切至陶瓷浅色' : next === 'dark' ? '已切至曜石深色' : '已跟随系统主题');
 });
-
 document.querySelectorAll('[data-theme-set]').forEach((btn) => {
   btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
 });
-
-document.getElementById('btn-copy-login').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText('agy login');
-    showToast('已复制命令: agy login');
-  } catch {
-    showToast('请在终端输入: agy login');
-  }
-});
-
-document.getElementById('btn-recheck-auth').addEventListener('click', () =>
-  patchSettings({ quotaDemoPreview: false }, '已重新检测官方 agy 登录状态')
-);
-
-document.getElementById('btn-toggle-demo').addEventListener('click', () => {
-  const next = !Boolean(state.data?.settings?.quotaDemoPreview);
-  patchSettings({ quotaDemoPreview: next }, next ? '已开启仪表盘演示预览' : '已切回真实数据模式');
-});
-
 document.getElementById('settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   await patchSettings(
@@ -595,19 +517,10 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'm' || e.key === 'M') {
     e.preventDefault();
     toggleBarMode();
-  } else if (e.key >= '1' && e.key <= '9') {
-    const idx = Number(e.key) - 1;
-    const pools = state.data?.quota?.pools || [];
-    if (idx < pools.length) {
-      state.selectedPoolIndex = idx;
-      renderAll(state.data);
-      showToast(`已切换至 ${pools[idx].name}`);
-    }
   }
 });
 
-// Init
 applyTheme(getStoredTheme());
-document.getElementById('label-mode-bar').textContent = state.barMode ? '完整面板' : '迷你条';
+document.getElementById('label-mode-bar').textContent = state.barMode ? '完整看板' : '迷你条';
 fetchQuota({ force: true });
-setInterval(tickCountdowns, 1000);
+setInterval(tickCountdown, 1000);

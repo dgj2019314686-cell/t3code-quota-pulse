@@ -12,230 +12,80 @@
         }
       } catch (e) {}
     </script>
-    <title>T3 Quota Pulse · 5H / 7D 模型额度仪表盘</title>
+    <title>模型额度看板 · T3 Quota Pulse</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <!-- Ambient atmospheric backdrop -->
-    <div class="ambient-bg" aria-hidden="true"></div>
-
-    <!-- Shared SVG gradient definitions for precision gauges -->
-    <svg class="svg-defs" width="0" height="0" aria-hidden="true">
-      <defs>
-        <linearGradient id="grad-generous" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#34d399" />
-          <stop offset="100%" stop-color="#06b6d4" />
-        </linearGradient>
-        <linearGradient id="grad-balanced" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#38bdf8" />
-          <stop offset="100%" stop-color="#6366f1" />
-        </linearGradient>
-        <linearGradient id="grad-tight" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#fbbf24" />
-          <stop offset="100%" stop-color="#f97316" />
-        </linearGradient>
-        <linearGradient id="grad-critical" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#fb7185" />
-          <stop offset="100%" stop-color="#e11d48" />
-        </linearGradient>
-        <linearGradient id="grad-unknown" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#64748b" />
-          <stop offset="100%" stop-color="#475569" />
-        </linearGradient>
-      </defs>
-    </svg>
-
-    <div class="app-shell">
-      <!-- Floating HUD Header -->
-      <header class="hud-header" id="hud-header">
-        <div class="hud-brand">
-          <span class="logo-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.2" />
-              <path d="M12 3.5a8.5 8.5 0 0 1 7.6 12.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <circle cx="12" cy="12" r="2.6" fill="currentColor" />
-            </svg>
-          </span>
-          <div class="brand-copy">
-            <div class="brand-row">
-              <h1>T3 Quota Pulse</h1>
-              <span class="status-chip" id="top-plan-badge">检测中</span>
-              <span class="demo-chip" id="top-demo-badge" hidden>演示预览</span>
-            </div>
-            <p class="brand-sub" id="top-active-model">正在感知 T3 Code 活跃模型...</p>
-          </div>
-        </div>
-
-        <div class="hud-actions">
-          <!-- Compact dual-quota HUD capsule (opens popover in mini-bar mode) -->
-          <button
-            type="button"
-            id="btn-hud-capsule"
-            class="hud-capsule"
-            commandfor="bar-popover"
-            command="toggle-popover"
-            aria-controls="bar-popover"
-            aria-expanded="false"
-            title="5 小时与每周剩余额度速览（迷你模式下点击展开）"
-          >
-            <span class="pulse-dot" id="hud-pulse-dot" aria-hidden="true"></span>
-            <span class="capsule-metric">
-              <small>5H</small>
-              <strong id="hud-5h-val">--%</strong>
-            </span>
-            <span class="capsule-sep" aria-hidden="true"></span>
-            <span class="capsule-metric">
-              <small>7D</small>
-              <strong id="hud-7d-val">--%</strong>
-            </span>
-            <span class="capsule-reset" id="hud-reset-val">重置 --</span>
-          </button>
-
-          <button type="button" id="btn-mode-bar" class="hud-btn" title="切换迷你悬浮条模式 (快捷键 M)">
-            <span id="label-mode-bar">迷你条</span>
-            <kbd>M</kbd>
-          </button>
-
-          <button type="button" id="btn-refresh" class="hud-btn" title="刷新额度 (快捷键 R)">
-            <svg class="ico-spin" id="ico-refresh" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            <span>刷新</span>
-            <kbd>R</kbd>
-          </button>
-
-          <button type="button" id="btn-theme" class="hud-btn hud-icon-only" title="切换主题：跟随系统 / 陶瓷浅色 / 曜石深色" aria-label="切换主题">
-            <span id="theme-glyph">◐</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-settings"
-            class="hud-btn hud-icon-only"
-            commandfor="settings-dialog"
-            command="show-modal"
-            title="打开设置与接入选项"
-            aria-label="打开设置"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- Main Bento Stage -->
-      <main class="bento-stage" id="bento-stage">
-        <!-- Auth / Status Banner -->
-        <section class="callout-banner" id="auth-banner" hidden>
-          <div class="callout-copy">
-            <div class="callout-title" id="auth-banner-title">尚未连接官方 agy CLI 账号</div>
-            <p class="callout-desc" id="auth-banner-desc"></p>
-          </div>
-          <div class="callout-controls">
-            <div class="inline-cmd" id="auth-cmd-box">
-              <code>agy login</code>
-              <button type="button" class="mini-btn" id="btn-copy-login">复制</button>
-            </div>
-            <button type="button" class="btn-solid" id="btn-recheck-auth">我已登录，立即同步</button>
-            <button type="button" class="btn-ghost" id="btn-toggle-demo">预览仪表盘效果</button>
-          </div>
-        </section>
-
-        <!-- Hero Dual Telemetry Gauges (5-Hour + Weekly) -->
-        <section class="hero-grid" aria-label="核心 5 小时与每周剩余额度仪表盘">
-          <article class="bento-card hero-card" id="card-5h"></article>
-          <article class="bento-card hero-card" id="card-7d"></article>
-        </section>
-
-        <!-- Secondary Asymmetric Bento Grid -->
-        <section class="detail-grid" aria-label="共享额度池与运行状态">
-          <!-- Pool Switcher -->
-          <article class="bento-card">
-            <div class="card-head">
-              <div>
-                <span class="kicker">QUOTA POOLS</span>
-                <h2>共享额度池</h2>
-              </div>
-              <span class="hint-chip">数字键 1–9 切换</span>
-            </div>
-            <div class="pool-list" id="pool-list"></div>
-          </article>
-
-          <!-- Pool Models Matrix -->
-          <article class="bento-card">
-            <div class="card-head">
-              <div>
-                <span class="kicker">SHARED MODELS</span>
-                <h2 id="models-card-title">当前池模型矩阵</h2>
-              </div>
-              <span class="hint-chip" id="models-count-chip">0 个模型</span>
-            </div>
-            <div class="notice-strip" id="pool-notice" hidden></div>
-            <div class="model-matrix" id="model-matrix"></div>
-          </article>
-
-          <!-- Sync & Quick Launch -->
-          <article class="bento-card">
-            <div class="card-head">
-              <div>
-                <span class="kicker">TELEMETRY &amp; EMBED</span>
-                <h2>同步状态与接入</h2>
-              </div>
-              <span class="hint-chip" id="sync-safety-chip">低频安全保护</span>
-            </div>
-            <dl class="meta-rows">
-              <div class="meta-item">
-                <dt>上次同步时间</dt>
-                <dd id="meta-updated">--</dd>
-              </div>
-              <div class="meta-item">
-                <dt>下次自动刷新</dt>
-                <dd id="meta-next-refresh">--</dd>
-              </div>
-              <div class="meta-item">
-                <dt>当前 T3 Code 模型</dt>
-                <dd id="meta-t3-model">--</dd>
-              </div>
-              <div class="meta-item">
-                <dt>已配 Provider 实例</dt>
-                <dd id="meta-providers">--</dd>
-              </div>
-            </dl>
-            <div class="quick-links">
-              <a class="quick-link" href="/?mode=bar" target="_blank" rel="noopener">
-                <span>打开迷你悬浮条</span>
-                <small>48px 顶栏</small>
-              </a>
-              <a class="quick-link" href="/inject.user.js" target="_blank" rel="noopener">
-                <span>T3 Web 顶栏脚本</span>
-                <small>127.0.0.1:3773</small>
-              </a>
-            </div>
-          </article>
-        </section>
-      </main>
-    </div>
-
-    <!-- Native Top-Layer Popover for Mini-Bar Mode -->
-    <section id="bar-popover" popover="auto" class="bar-popover" aria-label="快速额度速览">
-      <div class="pop-header">
-        <strong id="pop-pool-name">模型额度速览</strong>
-        <button type="button" id="btn-pop-close" class="hud-btn hud-icon-only" commandfor="bar-popover" command="hide-popover" aria-label="关闭">✕</button>
+    <!-- ACV-styled Topbar -->
+    <header class="acv-topbar" id="topbar">
+      <div class="tb-left">
+        <span class="tb-logo" aria-hidden="true">◔</span>
+        <strong class="tb-title">模型额度看板</strong>
+        <span class="plan-badge" id="top-plan-badge">检测中</span>
+        <span class="demo-badge" id="top-demo-badge" hidden>演示预览</span>
       </div>
-      <div class="pop-content" id="pop-content"></div>
+
+      <div class="tb-right">
+        <button
+          type="button"
+          id="btn-hud-capsule"
+          class="acv-capsule"
+          commandfor="bar-popover"
+          command="toggle-popover"
+          aria-controls="bar-popover"
+          aria-expanded="false"
+          title="5H / 7D 额度环（迷你条模式下点击展开）"
+        >
+          <svg class="top-ring" viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
+            <circle class="ring-tr" cx="11" cy="11" r="8.5" />
+            <circle class="ring-fg health-unknown" id="top-ring-fg" cx="11" cy="11" r="8.5" />
+          </svg>
+          <span class="dual-lines">
+            <strong id="hud-5h-val">5h --</strong>
+            <span id="hud-7d-val">7d --</span>
+          </span>
+        </button>
+
+        <button type="button" id="btn-mode-bar" class="tb-btn" title="切换迷你条模式 (快捷键 M)">
+          <span id="label-mode-bar">迷你条</span>
+        </button>
+        <button type="button" id="btn-refresh" class="tb-btn" title="立即刷新 (快捷键 R)">↻ 刷新</button>
+        <button type="button" id="btn-theme" class="tb-btn" title="切换主题（跟随系统 / 浅色 / 深色）" aria-label="切换主题">
+          <span id="theme-glyph">◐</span>
+        </button>
+        <button
+          type="button"
+          id="btn-settings"
+          class="tb-btn"
+          commandfor="settings-dialog"
+          command="show-modal"
+          title="刷新设置与原始诊断"
+          aria-label="打开设置"
+        >
+          ⚙
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Centered ACV Quota Board -->
+    <main class="board-container" id="board-container">
+      <div class="qb-stack" id="inline-board"></div>
+    </main>
+
+    <!-- Mini-bar Popover -->
+    <section id="bar-popover" popover="auto" class="bar-popover" aria-label="模型额度看板弹层">
+      <div class="pop-head">
+        <strong>模型额度看板</strong>
+        <button type="button" id="btn-pop-close" class="tb-btn" commandfor="bar-popover" command="hide-popover" aria-label="关闭">✕</button>
+      </div>
+      <div class="qb-stack" id="pop-board"></div>
     </section>
 
-    <!-- Native Modal Dialog for Settings & Raw JSON Diagnostics -->
+    <!-- Settings Dialog -->
     <dialog id="settings-dialog" class="modal-dialog" aria-labelledby="settings-title">
       <div class="dialog-head">
-        <div>
-          <span class="kicker">PREFERENCES</span>
-          <h2 id="settings-title">刷新策略与数据源设置</h2>
-        </div>
-        <button type="button" id="btn-dialog-close" class="hud-btn hud-icon-only" commandfor="settings-dialog" command="close" aria-label="关闭设置">✕</button>
+        <strong id="settings-title">刷新与数据源设置</strong>
+        <button type="button" id="btn-dialog-close" class="tb-btn" commandfor="settings-dialog" command="close" aria-label="关闭">✕</button>
       </div>
       <form id="settings-form" class="dialog-body">
         <label class="field">
@@ -243,35 +93,33 @@
           <input id="input-refresh-sec" type="number" min="120" max="1800" step="30" value="300" />
         </label>
         <label class="field">
-          <span>自定义 <code>ANTIGRAVITY_DATA_DIR</code>（一般留空即可）</span>
-          <input id="input-agy-dir" type="text" placeholder="留空则直接使用本机 agy login 登录态" autocomplete="off" />
+          <span>自定义 <code>ANTIGRAVITY_DATA_DIR</code>（留空使用全局 agy 登录态）</span>
+          <input id="input-agy-dir" type="text" placeholder="一般留空，直接在终端执行 agy login" autocomplete="off" />
         </label>
-        <label class="field-switch">
+        <label class="field-check">
           <input id="input-demo" type="checkbox" />
-          <span>开启样式演示预览（未登录 <code>agy</code> 时可交互体验双环仪表盘与多池切换）</span>
+          <span>开启演示预览模式（未登录 agy 时体验看板样式与绿/橙/红状态）</span>
         </label>
         <div class="field">
-          <span>配色主题</span>
-          <div class="segmented-control" role="group" aria-label="配色主题">
-            <button type="button" class="seg-opt" data-theme-set="system">跟随系统</button>
-            <button type="button" class="seg-opt" data-theme-set="light">陶瓷浅色</button>
-            <button type="button" class="seg-opt" data-theme-set="dark">曜石深色</button>
+          <span>外观主题</span>
+          <div class="tri-group" role="group" aria-label="外观主题">
+            <button type="button" class="tri-btn" data-theme-set="system">跟随系统</button>
+            <button type="button" class="tri-btn" data-theme-set="light">浅色薄荷</button>
+            <button type="button" class="tri-btn" data-theme-set="dark">暗灰深色</button>
           </div>
         </div>
-        <details class="diag-details" id="diag-details">
-          <summary>查看官方 <code>agy usage --json</code> 原始返回（排查字段用）</summary>
-          <pre id="diag-pre" class="diag-pre">暂无原始 JSON 返回</pre>
+        <details class="diag-box">
+          <summary>查看官方 <code>agy usage --json</code> 原始返回</summary>
+          <pre id="diag-pre" class="diag-pre">暂无数据</pre>
         </details>
         <div class="dialog-foot">
-          <button type="button" class="btn-ghost" commandfor="settings-dialog" command="close">取消</button>
-          <button type="submit" class="btn-solid">保存并刷新</button>
+          <button type="button" class="tb-btn" commandfor="settings-dialog" command="close">取消</button>
+          <button type="submit" class="tb-btn primary">保存并刷新</button>
         </div>
       </form>
     </dialog>
 
-    <!-- Non-blocking toast -->
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
     <script type="module" src="/app.js"></script>
   </body>
 </html>

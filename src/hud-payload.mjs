@@ -1,12 +1,17 @@
-export const HUD_PAYLOAD_VERSION = '2a-1.0.0';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.2.0';
 
 /**
- * Generates a self-contained, idempotent Shadow DOM script injected into
- * T3 Code's Electron renderer via CDP (zero iframe, zero cross-origin fetch required).
+ * Generates an Antigravity-Context-Viewer-styled Shadow DOM HUD injected into
+ * T3 Code's Electron renderer via CDP.
  *
- * Communication:
- *   - Host -> HUD: window.__T3QP_HUD__.update(payload)
- *   - HUD -> Host: window.__t3qpBridge(JSON.stringify({ type, ... }))
+ * Visual & color rules:
+ *   - Topbar capsule: ACV circular ring + compact two-line `5h xx%` / `7d xx%`
+ *   - Dropdown Quota Board: ACV card hierarchy (3 meta cards, active model card,
+ *     20-cell segmented bars + time cursor rail, shared model chips, collapsible other pools)
+ *   - 3-tier health colors:
+ *       safe   -> Green  (#18A878 / #10B981)
+ *       warn   -> Orange (#F59E0B / #D97706)
+ *       danger -> Red    (#EF4444 / #DC2626)
  */
 export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } = {}) {
   const versionLiteral = JSON.stringify(HUD_PAYLOAD_VERSION);
@@ -19,7 +24,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   const HOST_ID = 't3qp-inapp-hud-host';
   const POS_KEY = 't3qp-inapp-right-offset-v1';
 
-  // Cleanly replace older injected versions without duplicating DOM
   if (window.__T3QP_HUD__ && window.__T3QP_HUD__.version === VERSION && document.getElementById(HOST_ID)) {
     return 'already-mounted';
   }
@@ -36,23 +40,20 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       .replaceAll("'", '&#39;');
   }
 
+  function fmtDateTime(iso) {
+    if (!iso) return '--';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '--';
+    const p = (x) => String(x).padStart(2, '0');
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
   function fmtShortReset(iso) {
     if (!iso) return '--';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '--';
     const p = (x) => String(x).padStart(2, '0');
     return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-  }
-
-  function fmtCountdownCompact(ms) {
-    if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return '--';
-    const sec = Math.max(0, Math.floor(ms / 1000));
-    const d = Math.floor(sec / 86400);
-    const h = Math.floor((sec % 86400) / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    if (d > 0) return d + 'd' + h + 'h';
-    if (h > 0) return h + 'h' + m + 'm';
-    return Math.max(1, m) + 'm';
   }
 
   function fmtCountdownZh(ms) {
@@ -62,9 +63,9 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     const h = Math.floor((sec % 86400) / 3600);
     const m = Math.floor((sec % 3600) / 60);
     const s = sec % 60;
-    if (d > 0) return d + '天 ' + h + '小时';
-    if (h > 0) return h + '小时 ' + m + '分';
-    if (m > 0) return m + '分 ' + s + '秒';
+    if (d > 0) return d + '天' + h + '小时';
+    if (h > 0) return h + '小时' + m + '分';
+    if (m > 0) return m + '分' + s + '秒';
     return s + '秒';
   }
 
@@ -86,6 +87,21 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
 
+  function resolveHealth(win) {
+    const h = win?.healthLevel;
+    if (h === 'safe' || h === 'warn' || h === 'danger') return h;
+    const pct = win?.remainingPct;
+    if (pct === null || pct === undefined) return 'unknown';
+    if (pct <= 15) return 'danger';
+    if (pct <= 35) return 'warn';
+    return 'safe';
+  }
+
+  function worstHealth(a, b) {
+    const rank = { danger: 3, warn: 2, safe: 1, unknown: 0 };
+    return (rank[a] || 0) >= (rank[b] || 0) ? a : b;
+  }
+
   function sendBridge(msg) {
     const raw = JSON.stringify(msg);
     if (typeof window.__t3qpBridge === 'function') {
@@ -94,7 +110,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         return true;
       } catch {}
     }
-    // Graceful fallback when running outside CDP binding
     if (msg.type === 'openFull') {
       window.open(SIDECAR_ORIGIN, '_blank', 'noopener');
       return true;
@@ -102,24 +117,49 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     return false;
   }
 
-  function polar(cx, cy, r, deg) {
-    const rad = ((deg - 90) * Math.PI) / 180;
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  const TOP_RING_C = 2 * Math.PI * 8.5;
+  const MINI_RING_C = 2 * Math.PI * 6.4;
+
+  function miniRingSvg(pct, health) {
+    const f = pct == null ? 0 : Math.max(0, Math.min(1, pct / 100));
+    const off = (MINI_RING_C * (1 - f)).toFixed(2);
+    return (
+      '<svg class="mini-ring" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">' +
+      '<circle class="ring-tr" cx="8" cy="8" r="6.4"/>' +
+      '<circle class="ring-fg health-' + health + '" cx="8" cy="8" r="6.4" stroke-dasharray="' +
+      MINI_RING_C.toFixed(2) +
+      '" stroke-dashoffset="' +
+      off +
+      '"/>' +
+      '</svg>'
+    );
   }
 
-  function arcPath(cx, cy, r, startDeg, endDeg) {
-    const s = polar(cx, cy, r, endDeg);
-    const e = polar(cx, cy, r, startDeg);
-    const large = endDeg - startDeg <= 180 ? '0' : '1';
-    return 'M ' + e.x.toFixed(2) + ' ' + e.y.toFixed(2) + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + s.x.toFixed(2) + ' ' + s.y.toFixed(2);
+  function segBarHtml(pct, timePct, health) {
+    const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+    let cells = '';
+    for (let i = 0; i < 20; i += 1) {
+      const fill = Math.max(0, Math.min(100, ((v - i * 5) / 5) * 100));
+      cells +=
+        '<div class="seg-cell">' +
+        (fill > 0 ? '<div class="seg-fill health-' + health + '" style="width:' + fill + '%"></div>' : '') +
+        '</div>';
+    }
+    const tPct = timePct == null ? null : Math.max(0, Math.min(100, timePct));
+    return (
+      '<div class="seg-bar">' +
+      cells +
+      '</div>' +
+      '<div class="pace-rail">' +
+      '<div class="pace-rail-fill health-' +
+      health +
+      '" style="width:' +
+      v +
+      '%"></div>' +
+      (tPct !== null ? '<div class="pace-marker" style="left:' + tPct + '%" title="剩余时间位置 ' + tPct + '%"></div>' : '') +
+      '</div>'
+    );
   }
-
-  const OUTER_R = 54;
-  const INNER_R = 42;
-  const OUTER_LEN = (2 * Math.PI * OUTER_R * 240) / 360;
-  const INNER_LEN = (2 * Math.PI * INNER_R * 240) / 360;
-  const OUTER_D = arcPath(72, 66, OUTER_R, -120, 120);
-  const INNER_D = arcPath(72, 66, INNER_R, -120, 120);
 
   function mount() {
     if (!document.body) {
@@ -138,7 +178,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     const host = document.createElement('div');
     host.id = HOST_ID;
     host.style.cssText =
-      'position:fixed;top:6px;right:' +
+      'position:fixed;top:4px;right:' +
       savedRight +
       'px;z-index:2147483000;-webkit-app-region:no-drag;pointer-events:auto;';
     document.body.appendChild(host);
@@ -148,89 +188,119 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       <style>
         :host {
           all: initial;
-          font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-          --bg-pill: rgba(16, 20, 28, 0.88);
-          --bg-panel: rgba(16, 20, 28, 0.96);
-          --bg-card: #151b26;
-          --bg-track: rgba(255, 255, 255, 0.09);
-          --fg: #f1f5f9;
-          --fg-sec: #94a3b8;
-          --fg-muted: #64748b;
-          --border: rgba(255, 255, 255, 0.11);
-          --border-strong: rgba(255, 255, 255, 0.18);
-          --emerald: #34d399;
-          --emerald-soft: rgba(52, 211, 153, 0.16);
-          --sky: #38bdf8;
-          --sky-soft: rgba(56, 189, 248, 0.15);
-          --amber: #fbbf24;
-          --amber-soft: rgba(251, 191, 36, 0.16);
-          --rose: #fb7185;
-          --rose-soft: rgba(251, 113, 133, 0.16);
-          --shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
-          --shadow-pill: 0 4px 14px rgba(0, 0, 0, 0.28);
+          font-family: "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+          /* Dark theme aligned to ACV DESIGN.md (#181818 / #1e1e1e) */
+          --bg-board: #181818;
+          --bg-card: #1f1f22;
+          --bg-subtle: #27272b;
+          --bg-hover: rgba(255, 255, 255, 0.08);
+          --fg: #ececef;
+          --fg-sec: rgba(255, 255, 255, 0.68);
+          --fg-muted: rgba(255, 255, 255, 0.48);
+          --border: rgba(255, 255, 255, 0.09);
+          --border-strong: rgba(255, 255, 255, 0.16);
+          --track: rgba(255, 255, 255, 0.13);
+
+          /* 3-tier health colors: safe=green, warn=orange, danger=red */
+          --c-safe: #18a878;
+          --c-safe-soft: rgba(24, 168, 120, 0.16);
+          --c-safe-border: rgba(24, 168, 120, 0.36);
+          --c-safe-text: #34d399;
+
+          --c-warn: #f59e0b;
+          --c-warn-soft: rgba(245, 158, 11, 0.16);
+          --c-warn-border: rgba(245, 158, 11, 0.38);
+          --c-warn-text: #fbbf24;
+
+          --c-danger: #ef4444;
+          --c-danger-soft: rgba(239, 68, 68, 0.16);
+          --c-danger-border: rgba(239, 68, 68, 0.42);
+          --c-danger-text: #fca5a5;
+
+          --c-unknown: #71717a;
+          --c-unknown-soft: rgba(113, 113, 122, 0.16);
+          --c-unknown-border: rgba(113, 113, 122, 0.32);
+
+          --c-blue: #60a5fa;
+          --c-blue-soft: rgba(59, 130, 246, 0.15);
+          --c-blue-border: rgba(59, 130, 246, 0.36);
+
+          --shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
           color: var(--fg);
         }
         :host([data-theme="light"]) {
-          --bg-pill: rgba(255, 255, 255, 0.92);
-          --bg-panel: rgba(255, 255, 255, 0.97);
-          --bg-card: #f4f7fa;
-          --bg-track: rgba(15, 23, 42, 0.08);
-          --fg: #0f172a;
-          --fg-sec: #475569;
-          --fg-muted: #64748b;
+          /* Light theme aligned to user ACV screenshots (soft mint surface) */
+          --bg-board: #edfbf3;
+          --bg-card: #f7fefa;
+          --bg-subtle: #e5f6ec;
+          --bg-hover: rgba(24, 168, 120, 0.11);
+          --fg: #18181b;
+          --fg-sec: #4b5563;
+          --fg-muted: #6b7280;
           --border: rgba(15, 23, 42, 0.1);
-          --border-strong: rgba(15, 23, 42, 0.18);
-          --emerald: #059669;
-          --emerald-soft: rgba(5, 150, 105, 0.12);
-          --sky: #0284c7;
-          --sky-soft: rgba(2, 132, 199, 0.12);
-          --amber: #d97706;
-          --amber-soft: rgba(217, 119, 6, 0.12);
-          --rose: #e11d48;
-          --rose-soft: rgba(225, 29, 72, 0.12);
-          --shadow: 0 16px 42px rgba(15, 23, 42, 0.18);
-          --shadow-pill: 0 3px 12px rgba(15, 23, 42, 0.08);
+          --border-strong: rgba(15, 23, 42, 0.17);
+          --track: rgba(15, 23, 42, 0.11);
+
+          --c-safe: #16a34a;
+          --c-safe-soft: rgba(22, 163, 74, 0.12);
+          --c-safe-border: rgba(22, 163, 74, 0.3);
+          --c-safe-text: #15803d;
+
+          --c-warn: #f59e0b;
+          --c-warn-soft: rgba(245, 158, 11, 0.14);
+          --c-warn-border: rgba(217, 119, 6, 0.34);
+          --c-warn-text: #b45309;
+
+          --c-danger: #ef4444;
+          --c-danger-soft: rgba(239, 68, 68, 0.13);
+          --c-danger-border: rgba(220, 38, 38, 0.34);
+          --c-danger-text: #dc2626;
+
+          --c-blue: #2563eb;
+          --c-blue-soft: rgba(37, 99, 235, 0.08);
+          --c-blue-border: rgba(37, 99, 235, 0.28);
+
+          --shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
         }
+
         * { box-sizing: border-box; }
-        .wrap {
+        .wrap { display: inline-flex; align-items: center; -webkit-app-region: no-drag; user-select: none; }
+
+        /* ACV Topbar Ring Capsule (clean, blends into native header) */
+        .capsule {
           display: inline-flex;
           align-items: center;
-          -webkit-app-region: no-drag;
-          user-select: none;
-        }
-        .pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 7px;
-          height: 28px;
-          padding: 0 10px 0 6px;
-          border-radius: 999px;
-          background: var(--bg-pill);
+          gap: 4px;
+          height: 30px;
+          padding: 0 8px 0 4px;
+          border-radius: 8px;
+          background: transparent;
           color: var(--fg);
-          border: 1px solid var(--border);
-          box-shadow: var(--shadow-pill);
-          backdrop-filter: blur(12px);
-          font-size: 11.5px;
+          border: 1px solid transparent;
           font-variant-numeric: tabular-nums;
-          transition: border-color .16s ease, box-shadow .16s ease;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
         }
-        .pill:hover { border-color: var(--emerald); }
-        .drag-handle {
+        .capsule:hover {
+          background: var(--bg-hover);
+          border-color: var(--border);
+        }
+        .drag {
+          width: 12px;
+          height: 22px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 14px;
-          height: 22px;
-          cursor: grab;
           color: var(--fg-muted);
-          font-size: 11px;
-          letter-spacing: -1px;
+          opacity: 0.45;
+          font-size: 10px;
+          cursor: grab;
         }
-        .drag-handle:active { cursor: grabbing; }
-        .pill-trigger {
+        .capsule:hover .drag { opacity: 0.9; }
+        .drag:active { cursor: grabbing; }
+        .trigger {
           display: inline-flex;
           align-items: center;
-          gap: 7px;
+          gap: 6px;
           border: 0;
           background: transparent;
           color: inherit;
@@ -238,232 +308,286 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           padding: 0;
           cursor: pointer;
         }
-        .dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: var(--emerald);
-          box-shadow: 0 0 0 3px var(--emerald-soft);
-          flex-shrink: 0;
-        }
-        .dot.warn { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
-        .dot.danger { background: var(--rose); box-shadow: 0 0 0 3px var(--rose-soft); }
-        .dot.idle { background: var(--fg-muted); box-shadow: none; }
-        .kv { display: inline-flex; align-items: baseline; gap: 3px; }
-        .kv small { font-size: 10px; color: var(--fg-muted); font-weight: 700; }
-        .kv strong { font-family: "JetBrains Mono", Consolas, monospace; font-size: 11.5px; font-weight: 700; }
-        .sep { width: 1px; height: 11px; background: var(--border-strong); }
-        .rst { font-size: 10.5px; color: var(--fg-sec); }
+        .top-ring, .mini-ring { transform: rotate(-90deg); flex-shrink: 0; }
+        .ring-tr { fill: none; stroke: var(--track); stroke-width: 2.4; }
+        .ring-fg { fill: none; stroke-width: 2.6; stroke-linecap: round; transition: stroke-dashoffset 0.35s ease; }
+        .ring-fg.health-safe { stroke: var(--c-safe); }
+        .ring-fg.health-warn { stroke: var(--c-warn); }
+        .ring-fg.health-danger { stroke: var(--c-danger); }
+        .ring-fg.health-unknown { stroke: var(--c-unknown); }
 
-        .panel {
+        .dual-lines {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          line-height: 1.12;
+          font-size: 11px;
+        }
+        .dual-lines strong { font-size: 11.5px; font-weight: 700; color: var(--fg); }
+        .dual-lines span { font-size: 10.5px; color: var(--fg-sec); }
+
+        /* ACV Quota Board Drawer */
+        .board {
           position: fixed;
           top: 40px;
-          right: 16px;
-          width: 432px;
+          right: 14px;
+          width: 446px;
           max-width: calc(100vw - 24px);
           max-height: calc(100vh - 54px);
           overflow: auto;
-          border-radius: 16px;
-          background: var(--bg-panel);
+          border-radius: 14px;
+          background: var(--bg-board);
           color: var(--fg);
           border: 1px solid var(--border-strong);
           box-shadow: var(--shadow);
-          backdrop-filter: blur(18px);
-          padding: 14px;
           display: none;
+          font-size: 12.5px;
+          line-height: 1.45;
+          font-variant-numeric: tabular-nums;
           -webkit-app-region: no-drag;
         }
-        .panel.open { display: block; animation: popIn .18s ease-out; }
-        @keyframes popIn {
-          from { opacity: 0; transform: translateY(-6px) scale(.98); }
+        .board.open { display: block; animation: qbIn 0.16s ease-out; }
+        @keyframes qbIn {
+          from { opacity: 0; transform: translateY(-6px) scale(0.985); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
-        .p-head {
+        .qb-head {
+          position: sticky;
+          top: 0;
+          z-index: 2;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          padding-bottom: 10px;
+          padding: 12px 15px;
+          background: var(--bg-board);
           border-bottom: 1px solid var(--border);
         }
-        .p-title-wrap { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-        .p-title { font-size: 13.5px; font-weight: 700; }
-        .badge {
-          font-size: 10.5px;
+        .qb-head-l { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+        .qb-title { font-size: 14px; font-weight: 700; }
+        .plan-pill {
+          font-size: 11px;
           font-weight: 600;
-          padding: 1px 7px;
+          padding: 2px 9px;
           border-radius: 999px;
           background: var(--bg-card);
-          border: 1px solid var(--border);
-          color: var(--fg-sec);
+          border: 1px solid var(--border-strong);
         }
-        .badge.demo { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
-        .p-actions { display: flex; align-items: center; gap: 5px; }
+        .demo-pill {
+          font-size: 10.5px;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: var(--c-warn-soft);
+          color: var(--c-warn-text);
+          border: 1px solid var(--c-warn-border);
+        }
+        .qb-head-r { display: flex; align-items: center; gap: 5px; }
         .btn {
           height: 26px;
           padding: 0 9px;
-          border-radius: 7px;
+          border-radius: 8px;
           border: 1px solid var(--border);
           background: var(--bg-card);
           color: var(--fg);
           font: inherit;
-          font-size: 11px;
-          font-weight: 600;
+          font-size: 11.5px;
           cursor: pointer;
         }
-        .btn:hover { border-color: var(--emerald); }
-        .btn.primary { background: var(--emerald); border-color: var(--emerald); color: #fff; }
-        .auth-box {
-          margin-top: 10px;
-          padding: 10px 11px;
-          border-radius: 11px;
-          background: var(--sky-soft);
-          border: 1px solid var(--border);
-          font-size: 11.5px;
-          line-height: 1.5;
-        }
-        .auth-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-        .gauges {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 10px;
-          margin-top: 11px;
-        }
-        .g-card {
+        .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+        .btn.primary { background: var(--c-safe); border-color: var(--c-safe); color: #fff; font-weight: 600; }
+        .btn.close { border-color: transparent; background: transparent; padding: 0 7px; }
+
+        .qb-body { padding: 13px 15px 16px; display: flex; flex-direction: column; gap: 11px; }
+
+        /* 3 meta cards */
+        .meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+        .meta-card {
           background: var(--bg-card);
           border: 1px solid var(--border);
-          border-radius: 13px;
-          padding: 11px;
+          border-radius: 10px;
+          padding: 8px 9px;
           display: flex;
           flex-direction: column;
-          gap: 7px;
+          gap: 2px;
         }
-        .g-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-        .g-name { font-size: 12px; font-weight: 700; }
-        .pace {
-          font-size: 10px;
-          font-weight: 700;
-          padding: 1px 7px;
-          border-radius: 999px;
-          font-variant-numeric: tabular-nums;
+        .meta-lbl { font-size: 10.5px; color: var(--fg-muted); }
+        .meta-val { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .auth-box {
+          padding: 10px 12px;
+          border-radius: 10px;
+          background: var(--c-blue-soft);
+          border: 1px solid var(--c-blue-border);
+          font-size: 12px;
         }
-        .pace.generous { background: var(--emerald-soft); color: var(--emerald); }
-        .pace.balanced { background: var(--sky-soft); color: var(--sky); }
-        .pace.tight { background: var(--amber-soft); color: var(--amber); }
-        .pace.critical { background: var(--rose-soft); color: var(--rose); }
-        .pace.unknown { background: var(--bg-track); color: var(--fg-muted); }
-        .g-svg-wrap { position: relative; display: grid; place-items: center; }
-        .g-svg { width: 144px; height: 106px; overflow: visible; }
-        .g-center {
-          position: absolute;
-          top: 54%;
-          left: 50%;
-          transform: translate(-50%, -44%);
-          text-align: center;
-        }
-        .g-pct {
-          font-family: "JetBrains Mono", Consolas, monospace;
-          font-size: 26px;
-          font-weight: 800;
-          line-height: 1;
-          font-variant-numeric: tabular-nums;
-        }
-        .g-pct small { font-size: 12px; color: var(--fg-sec); }
-        .g-sub { font-size: 10px; color: var(--fg-muted); margin-top: 3px; }
-        .seg-bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 2px; height: 7px; }
-        .seg-c { border-radius: 2px; background: var(--bg-track); overflow: hidden; position: relative; }
-        .seg-f { position: absolute; inset: 0 auto 0 0; background: var(--emerald); }
-        .seg-f.balanced { background: var(--sky); }
-        .seg-f.tight { background: var(--amber); }
-        .seg-f.critical { background: var(--rose); }
-        .rail { position: relative; height: 3px; border-radius: 99px; background: var(--bg-track); margin-top: 3px; }
-        .rail-cur { position: absolute; top: -3px; width: 2px; height: 9px; border-radius: 2px; background: var(--fg); transform: translateX(-50%); }
-        .g-meta {
-          display: flex;
-          justify-content: space-between;
-          font-size: 10.5px;
-          color: var(--fg-sec);
-          font-variant-numeric: tabular-nums;
-        }
-        .pools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
-        .pool-tab {
-          padding: 4px 9px;
-          border-radius: 8px;
-          border: 1px solid var(--border);
+        .auth-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+
+        /* Active model pool card */
+        .pool-card {
           background: var(--bg-card);
-          color: var(--fg-sec);
-          font: inherit;
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          padding: 13px 14px;
+        }
+        .pool-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+        .pool-kicker { font-size: 11px; color: var(--fg-muted); }
+        .pool-model { font-size: 17px; font-weight: 800; margin-top: 1px; }
+        .pool-name { font-size: 12px; color: var(--fg-sec); }
+        .pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+        .h-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 2px 9px;
+          border-radius: 999px;
           font-size: 11px;
           font-weight: 600;
-          cursor: pointer;
+          white-space: nowrap;
         }
-        .pool-tab.active {
-          border-color: var(--emerald);
-          background: var(--emerald-soft);
-          color: var(--emerald);
-        }
-        .models { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-        .m-chip {
-          padding: 3px 7px;
-          border-radius: 7px;
-          background: var(--bg-card);
-          border: 1px solid var(--border);
-          font-size: 10.5px;
-          color: var(--fg-sec);
-        }
-        .m-chip.cur { border-color: var(--emerald); color: var(--fg); font-weight: 700; }
-        .foot {
+        .h-pill.health-safe { background: var(--c-safe-soft); color: var(--c-safe-text); border: 1px solid var(--c-safe-border); }
+        .h-pill.health-warn { background: var(--c-warn-soft); color: var(--c-warn-text); border: 1px solid var(--c-warn-border); }
+        .h-pill.health-danger { background: var(--c-danger-soft); color: var(--c-danger-text); border: 1px solid var(--c-danger-border); }
+        .h-pill.health-unknown { background: var(--c-unknown-soft); color: var(--fg-sec); border: 1px solid var(--c-unknown-border); }
+
+        .notice-box {
           margin-top: 10px;
-          padding-top: 8px;
-          border-top: 1px solid var(--border);
+          padding: 7px 10px;
+          border-radius: 8px;
+          background: var(--c-blue-soft);
+          border: 1px solid var(--c-blue-border);
+          font-size: 11.5px;
+        }
+
+        .win-blk { margin-top: 13px; }
+        .win-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+        .win-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+        .win-val { font-weight: 700; font-size: 12px; }
+
+        /* 20-cell ACV segmented bar */
+        .seg-bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; height: 10px; }
+        .seg-cell { border-radius: 3px; background: var(--track); overflow: hidden; position: relative; }
+        .seg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+        .seg-fill.health-safe { background: var(--c-safe); }
+        .seg-fill.health-warn { background: var(--c-warn); }
+        .seg-fill.health-danger { background: var(--c-danger); }
+        .seg-fill.health-unknown { background: var(--c-unknown); }
+
+        .pace-rail { position: relative; height: 3.5px; margin-top: 5px; border-radius: 999px; background: var(--track); }
+        .pace-rail-fill { height: 100%; border-radius: 999px; opacity: 0.45; }
+        .pace-rail-fill.health-safe { background: var(--c-safe); }
+        .pace-rail-fill.health-warn { background: var(--c-warn); }
+        .pace-rail-fill.health-danger { background: var(--c-danger); }
+        .pace-marker {
+          position: absolute;
+          top: -3.5px;
+          width: 2px;
+          height: 10.5px;
+          border-radius: 2px;
+          background: var(--fg);
+          transform: translateX(-50%);
+        }
+        .win-foot {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          font-size: 10.5px;
+          gap: 8px;
+          margin-top: 6px;
+          font-size: 11px;
           color: var(--fg-muted);
         }
+
+        .chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-top: 13px;
+          padding-top: 11px;
+          border-top: 1px solid var(--border);
+        }
+        .chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 9px;
+          border-radius: 8px;
+          background: var(--bg-subtle);
+          border: 1px solid var(--border);
+          font-size: 11.5px;
+        }
+        .chip.cur {
+          border-color: var(--c-blue-border);
+          background: var(--c-blue-soft);
+          font-weight: 700;
+        }
+        .chip-eff { font-size: 10.5px; color: var(--fg-muted); font-weight: 400; }
+        .chip-tag {
+          font-size: 9.5px;
+          font-weight: 700;
+          padding: 1px 5px;
+          border-radius: 4px;
+          background: var(--c-blue-soft);
+          color: var(--c-blue);
+        }
+
+        .sec-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 12px;
+          font-weight: 700;
+          margin-top: 2px;
+        }
+        .sec-head small { font-weight: 400; color: var(--fg-muted); font-size: 11px; }
+
+        .other-pool {
+          background: var(--bg-card);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          padding: 10px 12px;
+        }
+        .other-pool summary { list-style: none; cursor: pointer; }
+        .other-pool summary::-webkit-details-marker { display: none; }
+        .other-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; }
+        .slim-row {
+          display: grid;
+          grid-template-columns: 24px 1fr 38px;
+          align-items: center;
+          gap: 8px;
+          font-size: 11px;
+          margin-top: 4px;
+        }
+        .slim-tr { height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
+        .slim-fg { height: 100%; border-radius: 999px; }
+        .slim-fg.health-safe { background: var(--c-safe); }
+        .slim-fg.health-warn { background: var(--c-warn); }
+        .slim-fg.health-danger { background: var(--c-danger); }
+        .slim-fg.health-unknown { background: var(--c-unknown); }
       </style>
 
-      <svg width="0" height="0" style="position:absolute">
-        <defs>
-          <linearGradient id="t3qp-g-generous" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#06b6d4"/>
-          </linearGradient>
-          <linearGradient id="t3qp-g-balanced" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#6366f1"/>
-          </linearGradient>
-          <linearGradient id="t3qp-g-tight" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#f97316"/>
-          </linearGradient>
-          <linearGradient id="t3qp-g-critical" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#fb7185"/><stop offset="100%" stop-color="#e11d48"/>
-          </linearGradient>
-          <linearGradient id="t3qp-g-unknown" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#64748b"/><stop offset="100%" stop-color="#475569"/>
-          </linearGradient>
-        </defs>
-      </svg>
-
       <div class="wrap">
-        <div class="pill" id="pill">
-          <span class="drag-handle" id="drag" title="按住左右拖动调整顶栏位置">⋮⋮</span>
-          <button class="pill-trigger" id="trigger" type="button" title="点击展开 T3 Quota Pulse 5H / 7D 额度看板">
-            <span class="dot idle" id="dot"></span>
-            <span class="kv"><small>5H</small><strong id="v5">--%</strong></span>
-            <span class="sep"></span>
-            <span class="kv"><small>7D</small><strong id="v7">--%</strong></span>
-            <span class="rst" id="rst">同步中</span>
+        <div class="capsule" id="capsule">
+          <span class="drag" id="drag" title="按住左右拖动调整位置">⋮⋮</span>
+          <button class="trigger" id="trigger" type="button" title="点击展开模型额度看板 (5H / 7D)">
+            <svg class="top-ring" viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
+              <circle class="ring-tr" cx="11" cy="11" r="8.5"/>
+              <circle class="ring-fg health-unknown" id="top-ring-fg" cx="11" cy="11" r="8.5" stroke-dasharray="\${TOP_RING_C.toFixed(2)}" stroke-dashoffset="\${TOP_RING_C.toFixed(2)}"/>
+            </svg>
+            <span class="dual-lines">
+              <strong id="t5">5h --</strong>
+              <span id="t7">7d --</span>
+            </span>
           </button>
         </div>
-        <div class="panel" id="panel"></div>
+        <div class="board" id="board"></div>
       </div>
     \`;
 
-    const panel = shadow.getElementById('panel');
+    const board = shadow.getElementById('board');
     const trigger = shadow.getElementById('trigger');
     const drag = shadow.getElementById('drag');
+    const topRingFg = shadow.getElementById('top-ring-fg');
     let currentPayload = null;
-    let poolIdx = 0;
 
     function syncTheme() {
       host.setAttribute('data-theme', detectHostDark() ? 'dark' : 'light');
@@ -472,13 +596,12 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     const themeObs = new MutationObserver(syncTheme);
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
 
-    // Horizontal drag to let user position pill anywhere along T3 Code titlebar
     drag.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       const startX = e.clientX;
       const startRight = parseFloat(host.style.right) || 156;
       const onMove = (ev) => {
-        const nextRight = Math.max(12, Math.min(window.innerWidth - 220, Math.round(startRight - (ev.clientX - startX))));
+        const nextRight = Math.max(12, Math.min(window.innerWidth - 180, Math.round(startRight - (ev.clientX - startX))));
         host.style.right = nextRight + 'px';
       };
       const onUp = () => {
@@ -492,197 +615,212 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
-      panel.classList.toggle('open');
+      board.classList.toggle('open');
     });
 
     const onOutsideClick = (e) => {
-      if (!host.contains(e.target)) panel.classList.remove('open');
+      if (!host.contains(e.target)) board.classList.remove('open');
     };
     document.addEventListener('click', onOutsideClick);
-
-    function gaugeCard(title, win) {
-      const w = win || {};
-      const hasVal = w.remainingPct !== null && w.remainingPct !== undefined;
-      const rem = hasVal ? Math.max(0, Math.min(100, w.remainingPct)) : 0;
-      const tRem = w.timeRemainingPct != null ? Math.max(0, Math.min(100, w.timeRemainingPct)) : 0;
-      const status = w.paceStatus || 'unknown';
-      const outOff = OUTER_LEN * (1 - rem / 100);
-      const inOff = INNER_LEN * (1 - tRem / 100);
-      const grad = 'url(#t3qp-g-' + (['generous', 'balanced', 'tight', 'critical'].includes(status) ? status : 'unknown') + ')';
-      let cells = '';
-      for (let i = 0; i < 20; i += 1) {
-        const fill = Math.max(0, Math.min(100, ((rem - i * 5) / 5) * 100));
-        cells += '<div class="seg-c">' + (fill > 0 ? '<div class="seg-f ' + status + '" style="width:' + fill + '%"></div>' : '') + '</div>';
-      }
-      return \`
-        <div class="g-card">
-          <div class="g-top">
-            <span class="g-name">\${esc(title)}</span>
-            <span class="pace \${esc(status)}">\${esc(w.paceLabel || '待同步')}</span>
-          </div>
-          <div class="g-svg-wrap">
-            <svg class="g-svg" viewBox="0 0 144 106">
-              <path d="\${OUTER_D}" fill="none" stroke="var(--bg-track)" stroke-width="8" stroke-linecap="round"/>
-              <path d="\${OUTER_D}" fill="none" stroke="\${grad}" stroke-width="8" stroke-linecap="round" stroke-dasharray="\${OUTER_LEN.toFixed(2)}" stroke-dashoffset="\${outOff.toFixed(2)}"/>
-              <path d="\${INNER_D}" fill="none" stroke="var(--bg-track)" stroke-width="2.5" stroke-dasharray="2.5 4.5" stroke-linecap="round"/>
-              <path d="\${INNER_D}" fill="none" stroke="var(--fg-muted)" stroke-width="2.5" stroke-linecap="round" opacity=".75" stroke-dasharray="\${INNER_LEN.toFixed(2)}" stroke-dashoffset="\${inOff.toFixed(2)}"/>
-            </svg>
-            <div class="g-center">
-              <div class="g-pct">\${hasVal ? w.remainingPct : '--'}<small>%</small></div>
-              <div class="g-sub">剩余额度</div>
-            </div>
-          </div>
-          <div>
-            <div class="seg-bar">\${cells}</div>
-            <div class="rail">\${w.timeRemainingPct != null ? '<div class="rail-cur" style="left:' + tRem + '%"></div>' : ''}</div>
-          </div>
-          <div class="g-meta">
-            <span>重置 \${fmtShortReset(w.resetAt)}</span>
-            <span>\${fmtCountdownZh(w.msUntilReset)}</span>
-          </div>
-        </div>
-      \`;
-    }
 
     function render(data) {
       currentPayload = data;
       const quota = data?.quota || {};
       const pools = Array.isArray(quota.pools) ? quota.pools : [];
-      if (poolIdx >= pools.length) poolIdx = 0;
-      const activePool = pools[poolIdx] || null;
-      const activeModelName = data?.activeModel?.modelDisplayName || '';
+      const primary = pools[0] || null;
+      const others = pools.slice(1);
+      const activeModelName = data?.activeModel?.modelDisplayName || primary?.models?.[0]?.name || 'Antigravity';
 
-      // Update topbar pill
-      const dot = shadow.getElementById('dot');
-      const v5 = shadow.getElementById('v5');
-      const v7 = shadow.getElementById('v7');
-      const rst = shadow.getElementById('rst');
-
-      if (activePool) {
-        const p5 = activePool.fiveHour?.remainingPct;
-        const p7 = activePool.weekly?.remainingPct;
-        v5.textContent = p5 != null ? p5 + '%' : '--%';
-        v7.textContent = p7 != null ? p7 + '%' : '--%';
-        rst.textContent = activePool.fiveHour?.resetAt ? fmtCountdownCompact(activePool.fiveHour.msUntilReset) : '';
-        const st = activePool.fiveHour?.paceStatus;
-        dot.className = 'dot' + (st === 'critical' ? ' danger' : st === 'tight' ? ' warn' : '');
+      const t5 = shadow.getElementById('t5');
+      const t7 = shadow.getElementById('t7');
+      if (primary) {
+        const p5 = primary.fiveHour?.remainingPct;
+        const p7 = primary.weekly?.remainingPct;
+        const h5 = resolveHealth(primary.fiveHour);
+        const h7 = resolveHealth(primary.weekly);
+        const overall = worstHealth(h5, h7);
+        t5.textContent = '5h ' + (p5 ?? '--') + '%';
+        t7.textContent = '7d ' + (p7 ?? '--') + '%';
+        const frac = p5 != null ? Math.max(0, Math.min(1, p5 / 100)) : 0;
+        topRingFg.setAttribute('class', 'ring-fg health-' + overall);
+        topRingFg.setAttribute('stroke-dashoffset', (TOP_RING_C * (1 - frac)).toFixed(2));
       } else {
-        v5.textContent = '--%';
-        v7.textContent = '--%';
-        rst.textContent = quota.status === 'auth_required' ? '需 agy login' : '待同步';
-        dot.className = 'dot idle';
+        t5.textContent = quota.status === 'auth_required' ? '需登录' : '5h --';
+        t7.textContent = '7d --';
+        topRingFg.setAttribute('class', 'ring-fg health-unknown');
+        topRingFg.setAttribute('stroke-dashoffset', TOP_RING_C.toFixed(2));
       }
 
-      // Render dropdown panel
-      const planLabel = quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Quota Pulse');
+      const nextRefMs = data?.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
+      const nextRefText = nextRefMs
+        ? fmtDateTime(new Date(nextRefMs).toISOString()).slice(6) + ' (' + fmtCountdownZh(Math.max(0, nextRefMs - Date.now())) + ')'
+        : '--';
+      const resetText = primary?.fiveHour?.resetAt
+        ? fmtShortReset(primary.fiveHour.resetAt) + ' (' + fmtCountdownZh(primary.fiveHour.msUntilReset) + ')'
+        : '--';
+
       const authHtml =
         quota.status !== 'ok'
-          ? \`
-            <div class="auth-box">
-              <div>\${esc(quota.statusMessage || '请在终端运行 agy login 完成登录。')}</div>
-              <div class="auth-row">
-                \${quota.status === 'auth_required' ? '<button class="btn" type="button" data-act="copy-login">复制 agy login</button>' : ''}
-                <button class="btn primary" type="button" data-act="recheck">重新检测</button>
-                <button class="btn" type="button" data-act="toggle-demo">\${quota.isDemo ? '退出演示预览' : '预览效果'}</button>
+          ? '<div class="auth-box">' +
+            '<div>' + esc(quota.statusMessage || '请在终端运行 agy login 完成登录。') + '</div>' +
+            '<div class="auth-acts">' +
+            (quota.status === 'auth_required' ? '<button class="btn" type="button" data-act="copy-login">复制 agy login</button>' : '') +
+            '<button class="btn primary" type="button" data-act="recheck">我已登录，刷新</button>' +
+            '<button class="btn" type="button" data-act="toggle-demo">' + (quota.isDemo ? '退出演示' : '演示预览') + '</button>' +
+            '</div></div>'
+          : '';
+
+      let primaryHtml = '';
+      if (primary) {
+        const w7 = primary.weekly || {};
+        const w5 = primary.fiveHour || {};
+        const h7 = resolveHealth(w7);
+        const h5 = resolveHealth(w5);
+        const overall = worstHealth(h5, h7);
+        const activeLower = activeModelName.toLowerCase();
+        const chipsHtml = (primary.models || [])
+          .map((m) => {
+            const name = typeof m === 'string' ? m : m.name;
+            const isCur = activeLower && name && activeLower.includes(name.toLowerCase().replace(/^gemini\\s+/, ''));
+            return (
+              '<span class="chip ' + (isCur ? 'cur' : '') + '">' +
+              '<span>' + esc(name) + '</span>' +
+              (m.efforts ? '<span class="chip-eff">(' + esc(m.efforts) + ')</span>' : '') +
+              (m.badge ? '<span class="chip-tag">' + esc(m.badge) + '</span>' : '') +
+              '</span>'
+            );
+          })
+          .join('');
+
+        primaryHtml = \`
+          <div class="pool-card">
+            <div class="pool-top">
+              <div>
+                <div class="pool-kicker">当前会话模型</div>
+                <div class="pool-model">\${esc(activeModelName)}</div>
+                <div class="pool-name">\${esc(primary.name)}</div>
+              </div>
+              <div class="pills">
+                <span class="h-pill health-\${primary.available ? 'safe' : 'danger'}">\${primary.available ? '正常可用' : '额度耗尽'}</span>
+                <span class="h-pill health-\${overall}">节奏 · \${esc(w5.paceLabel || '--')}</span>
               </div>
             </div>
-          \`
-          : '';
+            \${primary.notice ? '<div class="notice-box">Notice: ' + esc(primary.notice) + '</div>' : ''}
 
-      const poolTabs =
-        pools.length > 1
-          ? '<div class="pools">' +
-            pools
-              .map(
-                (p, i) =>
-                  '<button type="button" class="pool-tab ' +
-                  (i === poolIdx ? 'active' : '') +
-                  '" data-pool="' +
-                  i +
-                  '">' +
-                  esc(p.name) +
-                  ' (' +
-                  (p.fiveHour?.remainingPct ?? '--') +
-                  '%)</button>'
-              )
-              .join('') +
-            '</div>'
-          : '';
+            <div class="win-blk">
+              <div class="win-head">
+                <span class="win-title">\${miniRingSvg(w7.remainingPct, h7)} 每周限额</span>
+                <span class="win-val">\${w7.remainingPct ?? '--'}% · \${fmtShortReset(w7.resetAt)} (\${fmtCountdownZh(w7.msUntilReset)})</span>
+              </div>
+              \${segBarHtml(w7.remainingPct, w7.timeRemainingPct, h7)}
+              <div class="win-foot">
+                <span>\${fmtCountdownZh(w7.msUntilReset)}后重置 · 剩余时间 \${w7.timeRemainingPct ?? '--'}%</span>
+                <span class="h-pill health-\${h7}">\${esc(w7.paceLabel || '--')}</span>
+              </div>
+            </div>
 
-      const activeLower = activeModelName.toLowerCase();
-      const modelsHtml =
-        activePool && Array.isArray(activePool.models) && activePool.models.length > 0
-          ? '<div class="models">' +
-            activePool.models
-              .map((m) => {
-                const name = typeof m === 'string' ? m : m.name;
-                const isCur = activeLower && name && activeLower.includes(name.toLowerCase().replace(/^gemini\\s+/, ''));
-                return '<span class="m-chip ' + (isCur ? 'cur' : '') + '">' + esc(name) + '</span>';
+            <div class="win-blk">
+              <div class="win-head">
+                <span class="win-title">\${miniRingSvg(w5.remainingPct, h5)} 5小时限额</span>
+                <span class="win-val">\${w5.remainingPct ?? '--'}% · \${fmtShortReset(w5.resetAt)} (\${fmtCountdownZh(w5.msUntilReset)})</span>
+              </div>
+              \${segBarHtml(w5.remainingPct, w5.timeRemainingPct, h5)}
+              <div class="win-foot">
+                <span>\${fmtCountdownZh(w5.msUntilReset)}后重置 · 剩余时间 \${w5.timeRemainingPct ?? '--'}%</span>
+                <span class="h-pill health-\${h5}">\${esc(w5.paceLabel || '--')}</span>
+              </div>
+            </div>
+
+            \${chipsHtml ? '<div class="chips">' + chipsHtml + '</div>' : ''}
+          </div>
+        \`;
+      }
+
+      const othersHtml =
+        others.length > 0
+          ? '<div class="sec-head"><span>其他共享额度池</span><small>点击可查看详情（不切换当前会话模型）</small></div>' +
+            others
+              .map((pool) => {
+                const p7 = pool.weekly?.remainingPct ?? 0;
+                const p5 = pool.fiveHour?.remainingPct ?? 0;
+                const h7 = resolveHealth(pool.weekly);
+                const h5 = resolveHealth(pool.fiveHour);
+                const ov = worstHealth(h5, h7);
+                const mChips = (pool.models || [])
+                  .map((m) => '<span class="chip">' + esc(typeof m === 'string' ? m : m.name) + '</span>')
+                  .join('');
+                return \`
+                  <details class="other-pool">
+                    <summary>
+                      <div class="other-top">
+                        <strong>\${esc(pool.name)}</strong>
+                        <span class="h-pill health-\${ov}">\${pool.available ? '正常可用' : '耗尽'} · \${p5}% ▸ 展开</span>
+                      </div>
+                      <div class="slim-row">
+                        <span>7d</span>
+                        <div class="slim-tr"><div class="slim-fg health-\${h7}" style="width:\${p7}%"></div></div>
+                        <strong>\${p7}%</strong>
+                      </div>
+                      <div class="slim-row">
+                        <span>5h</span>
+                        <div class="slim-tr"><div class="slim-fg health-\${h5}" style="width:\${p5}%"></div></div>
+                        <strong>\${p5}%</strong>
+                      </div>
+                    </summary>
+                    \${mChips ? '<div class="chips">' + mChips + '</div>' : ''}
+                  </details>
+                \`;
               })
-              .join('') +
-            '</div>'
+              .join('')
           : '';
 
-      panel.innerHTML = \`
-        <div class="p-head">
-          <div class="p-title-wrap">
-            <span class="p-title">T3 Quota Pulse</span>
-            <span class="badge">\${esc(planLabel)}</span>
-            \${quota.isDemo ? '<span class="badge demo">演示预览</span>' : ''}
+      board.innerHTML = \`
+        <div class="qb-head">
+          <div class="qb-head-l">
+            <span>◔</span>
+            <span class="qb-title">模型额度看板</span>
+            <span class="plan-pill">\${esc(quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Code'))}</span>
+            \${quota.isDemo ? '<span class="demo-pill">演示预览</span>' : ''}
           </div>
-          <div class="p-actions">
+          <div class="qb-head-r">
             <button type="button" class="btn" data-act="refresh">↻ 刷新</button>
-            <button type="button" class="btn" data-act="open-full">完整面板 ↗</button>
-            <button type="button" class="btn" data-act="close">✕</button>
+            <button type="button" class="btn" data-act="open-full" title="在浏览器打开完整版">↗</button>
+            <button type="button" class="btn close" data-act="close" aria-label="关闭">✕</button>
           </div>
         </div>
-        \${authHtml}
-        \${poolTabs}
-        <div class="gauges">
-          \${gaugeCard('5 小时限额', activePool?.fiveHour)}
-          \${gaugeCard('每周限额 (7D)', activePool?.weekly)}
-        </div>
-        \${modelsHtml}
-        <div class="foot">
-          <span>当前会话: \${esc(activeModelName || '未检测')}</span>
-          <span>拖动顶部 ⋮⋮ 可调位置</span>
+        <div class="qb-body">
+          <div class="meta-grid">
+            <div class="meta-card"><span class="meta-lbl">数据更新时间</span><strong class="meta-val">\${fmtDateTime(quota.updatedAt || data?.collectedAt)}</strong></div>
+            <div class="meta-card"><span class="meta-lbl">下次自动刷新</span><strong class="meta-val">\${esc(nextRefText)}</strong></div>
+            <div class="meta-card"><span class="meta-lbl">当前额度重置</span><strong class="meta-val">\${esc(resetText)}</strong></div>
+          </div>
+          \${authHtml}
+          \${primaryHtml}
+          \${othersHtml}
         </div>
       \`;
 
-      panel.querySelectorAll('[data-pool]').forEach((b) => {
-        b.addEventListener('click', () => {
-          poolIdx = Number(b.dataset.pool) || 0;
-          if (currentPayload) render(currentPayload);
-        });
-      });
-
-      panel.querySelectorAll('[data-act]').forEach((b) => {
+      board.querySelectorAll('[data-act]').forEach((b) => {
         b.addEventListener('click', () => {
           const act = b.dataset.act;
-          if (act === 'close') {
-            panel.classList.remove('open');
-          } else if (act === 'copy-login') {
+          if (act === 'close') board.classList.remove('open');
+          else if (act === 'copy-login') {
             navigator.clipboard?.writeText('agy login').catch(() => {});
             b.textContent = '已复制';
             setTimeout(() => { b.textContent = '复制 agy login'; }, 1500);
           } else if (act === 'refresh') {
             b.textContent = '刷新中...';
             sendBridge({ type: 'refresh' });
-          } else if (act === 'recheck') {
-            sendBridge({ type: 'recheck' });
-          } else if (act === 'toggle-demo') {
-            sendBridge({ type: 'toggleDemo' });
-          } else if (act === 'open-full') {
-            sendBridge({ type: 'openFull' });
-          }
+          } else if (act === 'recheck') sendBridge({ type: 'recheck' });
+          else if (act === 'toggle-demo') sendBridge({ type: 'toggleDemo' });
+          else if (act === 'open-full') sendBridge({ type: 'openFull' });
         });
       });
     }
 
-    // Countdown tick for topbar reset text
     const timer = setInterval(() => {
       if (currentPayload) render(currentPayload);
-    }, 30_000);
+    }, 15_000);
 
     window.__T3QP_HUD__ = {
       version: VERSION,
@@ -695,7 +833,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       }
     };
 
-    // Ask host bridge for initial payload immediately
     sendBridge({ type: 'init' });
   }
 

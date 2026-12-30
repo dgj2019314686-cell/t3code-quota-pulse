@@ -19,29 +19,35 @@ test('parsePercentToFraction handles decimals, percentages, strings, and invalid
   assert.equal(parsePercentToFraction(false), null);
 });
 
-test('computeWindowPace classifies generous, balanced, tight, and critical windows', () => {
+test('computeWindowPace maps 3-tier healthLevel (safe=green, warn=orange, danger=red)', () => {
   const now = Date.parse('2026-12-30T00:00:00Z');
 
-  // 86% left with 67% time remaining -> +19% generous
+  // Safe green: 86% left with 67% time left -> +19% surplus
   const weeklyReset = new Date(now + Math.round(SEVEN_DAY_MS * 0.67)).toISOString();
-  const generous = computeWindowPace(0.86, weeklyReset, SEVEN_DAY_MS, now);
-  assert.equal(generous.remainingPct, 86);
-  assert.equal(generous.paceStatus, 'generous');
-  assert.match(generous.paceLabel, /^宽裕 \+/);
+  const safeSurplus = computeWindowPace(0.86, weeklyReset, SEVEN_DAY_MS, now);
+  assert.equal(safeSurplus.healthLevel, 'safe');
+  assert.match(safeSurplus.paceLabel, /^宽裕 \+/);
 
-  // 44% left with 45% time remaining -> -1% balanced
+  // Safe green: 44% left with 45% time left -> -1% balanced
   const fiveHourReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.45)).toISOString();
-  const balanced = computeWindowPace(0.44, fiveHourReset, FIVE_HOUR_MS, now);
-  assert.equal(balanced.paceStatus, 'balanced');
+  const safeBalanced = computeWindowPace(0.44, fiveHourReset, FIVE_HOUR_MS, now);
+  assert.equal(safeBalanced.healthLevel, 'safe');
 
-  // 25% left with 60% time remaining -> -35% tight
-  const tightReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.6)).toISOString();
-  const tight = computeWindowPace(0.25, tightReset, FIVE_HOUR_MS, now);
-  assert.equal(tight.paceStatus, 'tight');
+  // Slightly unhealthy orange: 30% left with 40% time left (-10% fast)
+  const warnReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.4)).toISOString();
+  const warnFast = computeWindowPace(0.3, warnReset, FIVE_HOUR_MS, now);
+  assert.equal(warnFast.healthLevel, 'warn');
+  assert.match(warnFast.paceLabel, /^偏快 -/);
 
-  // <= 10% left -> critical
-  const critical = computeWindowPace(0.08, tightReset, FIVE_HOUR_MS, now);
-  assert.equal(critical.paceStatus, 'critical');
+  // Danger red: >20% overburn (40% left with 70% time left -> -30%)
+  const overburnReset = new Date(now + Math.round(FIVE_HOUR_MS * 0.7)).toISOString();
+  const dangerOverburn = computeWindowPace(0.4, overburnReset, FIVE_HOUR_MS, now);
+  assert.equal(dangerOverburn.healthLevel, 'danger');
+  assert.match(dangerOverburn.paceLabel, /^超耗 -/);
+
+  // Danger red: <= 15% remaining
+  const dangerLow = computeWindowPace(0.12, fiveHourReset, FIVE_HOUR_MS, now);
+  assert.equal(dangerLow.healthLevel, 'danger');
 });
 
 test('normalizeQuotaPayloadFromAgyJson parses flat window row format', () => {
@@ -95,4 +101,5 @@ test('buildDemoQuotaSnapshot returns two valid pools with non-null windows', () 
   assert.equal(demo.pools.length, 2);
   assert.equal(demo.pools[0].fiveHour.remainingPct, 44);
   assert.equal(demo.pools[0].weekly.remainingPct, 86);
+  assert.equal(demo.pools[0].weekly.healthLevel, 'safe');
 });

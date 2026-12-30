@@ -34,12 +34,12 @@ export function parsePercentToFraction(val) {
 }
 
 /**
- * Compute remaining quota pacing against elapsed window time:
- *   paceDeltaPct = remainingPct - timeRemainingPct
- *   >= +8%  -> generous ("宽裕")
- *   <= -8%  -> tight ("偏紧")
- *   <= 10% remaining -> critical ("告急")
- *   otherwise -> balanced ("均衡")
+ * ACV-aligned 3-tier quota health & pacing model:
+ *   healthLevel:
+ *     - 'safe'    (green #18A878 / #10B981): healthy quota & normal/surplus pace
+ *     - 'warn'    (orange #F59E0B / #D97706): slightly unhealthy (<=35% left or pace diff in [-20, -5])
+ *     - 'danger'  (red #EF4444 / #DC2626): dangerous (<=15% left or pace diff < -20)
+ *     - 'unknown' (gray): awaiting sync
  */
 export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs = Date.now()) {
   const frac = parsePercentToFraction(remainingFraction);
@@ -50,54 +50,62 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
   let msUntilReset = null;
   let timeRemainingPct = null;
   let paceDeltaPct = null;
+  let healthLevel = 'unknown';
   let paceStatus = 'unknown';
   let paceLabel = '待同步';
-  let insight = '等待同步重置时间以计算配速';
 
-  if (hasReset && windowMs > 0) {
-    msUntilReset = Math.max(0, resetMs - nowMs);
-    timeRemainingPct = Math.round(clamp((msUntilReset / windowMs) * 100, 0, 100));
-
-    if (remainingPct !== null) {
+  if (remainingPct !== null) {
+    if (hasReset && windowMs > 0) {
+      msUntilReset = Math.max(0, resetMs - nowMs);
+      timeRemainingPct = Math.round(clamp((msUntilReset / windowMs) * 100, 0, 100));
       paceDeltaPct = Math.round(remainingPct - timeRemainingPct);
+
       const elapsedHours = (windowMs - msUntilReset) / (3600 * 1000);
       const usedPct = 100 - remainingPct;
+      const suppressEarlyWeeklyWarn = windowMs >= SEVEN_DAY_MS && (elapsedHours < 6 || usedPct < 15);
 
-      if (remainingPct <= 10) {
+      if (remainingPct <= 0) {
+        healthLevel = 'danger';
         paceStatus = 'critical';
-        paceLabel = `告急 ${remainingPct}%`;
-        insight = '当前窗口余量极低，建议切换模型池或等待重置';
-      } else if (windowMs >= SEVEN_DAY_MS && (elapsedHours < 6 || usedPct < 15) && paceDeltaPct < 0) {
-        paceStatus = 'balanced';
-        paceLabel = `均衡 ${paceDeltaPct >= 0 ? '+' : ''}${paceDeltaPct}%`;
-        insight = '周期刚开始，周配速处于正常波动范围';
-      } else if (paceDeltaPct >= 8) {
+        paceLabel = '已耗尽';
+      } else if (remainingPct <= 15) {
+        healthLevel = 'danger';
+        paceStatus = 'critical';
+        paceLabel = `危险 ${remainingPct}%`;
+      } else if (!suppressEarlyWeeklyWarn && paceDeltaPct < -20) {
+        healthLevel = 'danger';
+        paceStatus = 'critical';
+        paceLabel = `超耗 ${paceDeltaPct}%`;
+      } else if (remainingPct <= 35 || (!suppressEarlyWeeklyWarn && paceDeltaPct < -4)) {
+        healthLevel = 'warn';
+        paceStatus = 'tight';
+        paceLabel =
+          paceDeltaPct < -4
+            ? `偏快 ${paceDeltaPct}%`
+            : `偏低 ${remainingPct}%`;
+      } else if (paceDeltaPct >= 10) {
+        healthLevel = 'safe';
         paceStatus = 'generous';
         paceLabel = `宽裕 +${paceDeltaPct}%`;
-        insight = `消耗慢于时间进度 ${paceDeltaPct}%，余量充足`;
-      } else if (paceDeltaPct <= -8) {
-        paceStatus = 'tight';
-        paceLabel = `偏紧 ${paceDeltaPct}%`;
-        insight = `消耗快于时间进度 ${Math.abs(paceDeltaPct)}%，建议留意节奏`;
       } else {
+        healthLevel = 'safe';
         paceStatus = 'balanced';
-        paceLabel = `均衡 ${paceDeltaPct >= 0 ? '+' : ''}${paceDeltaPct}%`;
-        insight = '消耗与时间基本同步，节奏平稳';
+        paceLabel = paceDeltaPct === 0 ? '均衡' : `均衡 ${paceDeltaPct > 0 ? '+' : ''}${paceDeltaPct}%`;
       }
-    }
-  } else if (remainingPct !== null) {
-    if (remainingPct <= 10) {
-      paceStatus = 'critical';
-      paceLabel = `告急 ${remainingPct}%`;
-      insight = '剩余额度已低于 10%';
-    } else if (remainingPct >= 50) {
-      paceStatus = 'generous';
-      paceLabel = `剩余 ${remainingPct}%`;
-      insight = '当前剩余额度充足';
     } else {
-      paceStatus = 'balanced';
-      paceLabel = `剩余 ${remainingPct}%`;
-      insight = '当前剩余额度适中';
+      if (remainingPct <= 15) {
+        healthLevel = 'danger';
+        paceStatus = 'critical';
+        paceLabel = remainingPct <= 0 ? '已耗尽' : `危险 ${remainingPct}%`;
+      } else if (remainingPct <= 35) {
+        healthLevel = 'warn';
+        paceStatus = 'tight';
+        paceLabel = `偏低 ${remainingPct}%`;
+      } else {
+        healthLevel = 'safe';
+        paceStatus = 'generous';
+        paceLabel = `安全 ${remainingPct}%`;
+      }
     }
   }
 
@@ -108,9 +116,9 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
     msUntilReset,
     timeRemainingPct,
     paceDeltaPct,
+    healthLevel,
     paceStatus,
-    paceLabel,
-    insight
+    paceLabel
   };
 }
 
@@ -191,9 +199,6 @@ function extractResetIsoFromEntry(obj) {
   return null;
 }
 
-/**
- * Defensive multi-schema normalizer for `agy usage --json`.
- */
 export function normalizeQuotaPayloadFromAgyJson(rawJson, nowMs = Date.now()) {
   if (!rawJson || typeof rawJson !== 'object') return null;
 
@@ -412,7 +417,7 @@ export function buildDemoQuotaSnapshot(nowMs = Date.now()) {
     source: 'demo_preview',
     isDemo: true,
     status: 'demo',
-    statusMessage: '当前为界面演示数据。在终端运行 `agy login` 后关闭预览即可读取真实 5 小时与一周剩余额度。',
+    statusMessage: '当前为演示预览数据。在终端运行 `agy login` 后关闭预览即可读取真实 5 小时与一周剩余额度。',
     updatedAt: new Date(nowMs).toISOString(),
     planName: 'Google AI Pro',
     accountEmail: 'demo@example.com',
@@ -423,10 +428,10 @@ export function buildDemoQuotaSnapshot(nowMs = Date.now()) {
         available: true,
         notice: 'For most deep reasoning and complex problems',
         models: [
-          { name: 'Gemini Neon', efforts: 'High / XHigh / Medium / Low', badge: 'New' },
-          { name: 'Gemini Carbon', efforts: 'Medium / High / Low', badge: 'Notice' },
-          { name: 'Gemini Helium', efforts: 'High / XHigh / Medium / Low', badge: 'New' },
-          { name: 'Gemini Hydrogen', efforts: 'High / XHigh / Medium / Low', badge: 'Notice' },
+          { name: 'Gemini Neon', efforts: 'High/XHigh/Medium/Low', badge: 'New' },
+          { name: 'Gemini Carbon', efforts: 'Medium/High/Low', badge: 'Notice' },
+          { name: 'Gemini Helium', efforts: 'High/XHigh/Medium/Low', badge: 'New' },
+          { name: 'Gemini Hydrogen', efforts: 'High/XHigh/Medium/Low', badge: 'Notice' },
           { name: 'Orchestrator (Neon)', efforts: null, badge: 'New' },
           { name: 'Orchestrator (Carbon)', efforts: null, badge: 'New' }
         ],
@@ -437,13 +442,13 @@ export function buildDemoQuotaSnapshot(nowMs = Date.now()) {
         id: 'claude_gpt',
         name: 'Claude and GPT models',
         available: true,
-        notice: 'Third-party partner models shared quota pool',
+        notice: null,
         models: [
-          { name: 'Claude Opus 5.6', efforts: 'Max / High / Medium', badge: null },
-          { name: 'Claude Sonnet 5.5', efforts: 'High / Medium', badge: null },
-          { name: 'GPT-6.3 Astra', efforts: 'High / Medium / Low', badge: null }
+          { name: 'Claude Opus 5.6', efforts: 'Max/High/Medium', badge: null },
+          { name: 'Claude Sonnet 5.5', efforts: 'High/Medium', badge: null },
+          { name: 'GPT-6.3 Astra', efforts: 'High/Medium/Low', badge: null }
         ],
-        weekly: computeWindowPace(0.92, weeklyReset, SEVEN_DAY_MS, nowMs),
+        weekly: computeWindowPace(1.0, weeklyReset, SEVEN_DAY_MS, nowMs),
         fiveHour: computeWindowPace(1.0, fiveHourReset, FIVE_HOUR_MS, nowMs)
       }
     ]
@@ -521,7 +526,7 @@ export class QuotaAdapter {
           isDemo: false,
           status: 'auth_required',
           statusMessage:
-            '当前命令行 `agy` 尚未登录（T3 Code 内部实例凭证与全局 CLI 隔离）。请先运行一次 `agy login`，再点刷新即可读取真实 5H / 7D 额度。',
+            '当前命令行 `agy` 尚未登录（T3 Code 内部实例凭证与全局 CLI 隔离）。在终端运行一次 `agy login` 后点击刷新即可同步真实 5H / 7D 额度。',
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
           planName: null,
@@ -561,7 +566,7 @@ export class QuotaAdapter {
             source: 'agy_cli',
             isDemo: false,
             status: 'unparsed',
-            statusMessage: '已收到 `agy usage --json` 响应，但字段格式与现有映射存在差异（可在设置中查看原始 JSON）',
+            statusMessage: '已收到 `agy usage --json` 响应，但字段格式与现有映射存在差异（可在下方展开查看原始 JSON）',
             agyBinary: agyBin,
             updatedAt: new Date(nowMs).toISOString(),
             planName: normalized?.planName || null,
@@ -579,7 +584,7 @@ export class QuotaAdapter {
           isDemo: false,
           status: 'auth_required',
           statusMessage:
-            '当前命令行 `agy` 尚未登录。运行一次 `agy login` 完成授权，回来点击刷新即可获取真实的 5 小时与一周剩余额度。',
+            '当前命令行 `agy` 尚未登录。在终端运行一次 `agy login` 完成授权，回来点「刷新」即可查看真实的 5 小时和一周剩余额度。',
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
           planName: null,
