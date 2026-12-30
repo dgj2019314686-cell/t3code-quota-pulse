@@ -1,17 +1,18 @@
-export const HUD_PAYLOAD_VERSION = '2a-acv-1.2.0';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.3.0';
 
 /**
  * Generates an Antigravity-Context-Viewer-styled Shadow DOM HUD injected into
  * T3 Code's Electron renderer via CDP.
  *
- * Visual & color rules:
- *   - Topbar capsule: ACV circular ring + compact two-line `5h xx%` / `7d xx%`
- *   - Dropdown Quota Board: ACV card hierarchy (3 meta cards, active model card,
- *     20-cell segmented bars + time cursor rail, shared model chips, collapsible other pools)
- *   - 3-tier health colors:
- *       safe   -> Green  (#18A878 / #10B981)
- *       warn   -> Orange (#F59E0B / #D97706)
- *       danger -> Red    (#EF4444 / #DC2626)
+ * New in 1.3.0:
+ *   - Dedicated top space docking modes (zero React DOM mutation):
+ *       1. 'header-slot': reserves a real gap inside T3 Code's top header bar and anchors into it
+ *       2. 'top-band':    carves out a dedicated slim top bar above the entire app viewport
+ *       3. 'float':       free floating capsule draggable horizontally along the top edge
+ *   - Custom size controls: capsule scale (80%-135%), board width (360-680px), board maxHeight (420-860px),
+ *     plus direct drag-to-resize handle on the bottom-left corner of the expanded board
+ *   - Custom background color & opacity: 6 presets + native color picker + opacity slider + auto WCAG text contrast
+ *   - 3-tier health colors: safe (green), warn (orange), danger (red)
  */
 export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } = {}) {
   const versionLiteral = JSON.stringify(HUD_PAYLOAD_VERSION);
@@ -22,13 +23,53 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   const VERSION = ${versionLiteral};
   const SIDECAR_ORIGIN = ${originLiteral};
   const HOST_ID = 't3qp-inapp-hud-host';
-  const POS_KEY = 't3qp-inapp-right-offset-v1';
+  const BAND_STYLE_ID = 't3qp-inapp-dock-style';
+  const PREFS_KEY = 't3qp-inapp-prefs-v2';
 
   if (window.__T3QP_HUD__ && window.__T3QP_HUD__.version === VERSION && document.getElementById(HOST_ID)) {
     return 'already-mounted';
   }
   if (window.__T3QP_HUD__ && typeof window.__T3QP_HUD__.destroy === 'function') {
     try { window.__T3QP_HUD__.destroy(); } catch {}
+  }
+
+  const DEFAULT_PREFS = {
+    dockMode: 'header-slot', // 'header-slot' | 'top-band' | 'float'
+    floatRight: 156,
+    capsuleScale: 100,       // 80..135 (%)
+    boardWidth: 448,         // 360..680 (px)
+    boardMaxHeight: 620,     // 420..860 (px)
+    customBg: '',            // '' = follow host theme; or '#rrggbb'
+    bgOpacity: 97            // 65..100 (%)
+  };
+
+  function loadPrefs() {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          dockMode: ['header-slot', 'top-band', 'float'].includes(parsed.dockMode) ? parsed.dockMode : DEFAULT_PREFS.dockMode,
+          floatRight: clampNum(parsed.floatRight, 12, 1200, DEFAULT_PREFS.floatRight),
+          capsuleScale: clampNum(parsed.capsuleScale, 80, 135, DEFAULT_PREFS.capsuleScale),
+          boardWidth: clampNum(parsed.boardWidth, 360, 680, DEFAULT_PREFS.boardWidth),
+          boardMaxHeight: clampNum(parsed.boardMaxHeight, 420, 860, DEFAULT_PREFS.boardMaxHeight),
+          customBg: typeof parsed.customBg === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.customBg) ? parsed.customBg : '',
+          bgOpacity: clampNum(parsed.bgOpacity, 65, 100, DEFAULT_PREFS.bgOpacity)
+        };
+      }
+    } catch {}
+    return { ...DEFAULT_PREFS };
+  }
+
+  function savePrefs(prefs) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
+  }
+
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
   }
 
   function esc(str) {
@@ -38,6 +79,21 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&#39;');
+  }
+
+  function hexToRgb(hex) {
+    const m = String(hex || '').trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    if (!m) return null;
+    return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+  }
+
+  function rgbLum(r, g, b) {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function shiftRgb(r, g, b, delta) {
+    const c = (x) => Math.max(0, Math.min(255, Math.round(x + delta)));
+    return 'rgb(' + c(r) + ',' + c(g) + ',' + c(b) + ')';
   }
 
   function fmtDateTime(iso) {
@@ -79,10 +135,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       if (root.classList.contains('light')) return false;
       const bg = getComputedStyle(document.body || root).backgroundColor || '';
       const m = bg.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/i);
-      if (m) {
-        const lum = 0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3]);
-        return lum < 128;
-      }
+      if (m) return rgbLum(Number(m[1]), Number(m[2]), Number(m[3])) < 128;
     } catch {}
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
@@ -151,15 +204,58 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       cells +
       '</div>' +
       '<div class="pace-rail">' +
-      '<div class="pace-rail-fill health-' +
-      health +
-      '" style="width:' +
-      v +
-      '%"></div>' +
+      '<div class="pace-rail-fill health-' + health + '" style="width:' + v + '%"></div>' +
       (tPct !== null ? '<div class="pace-marker" style="left:' + tPct + '%" title="剩余时间位置 ' + tPct + '%"></div>' : '') +
       '</div>'
     );
   }
+
+  // Locate T3 Code's top header flex bar without touching React's child DOM tree
+  function findHostHeaderBar() {
+    const candidates = document.querySelectorAll('header, [role="banner"], [class*="titlebar"], [class*="header"], [class*="topbar"]');
+    let best = null;
+    let bestScore = -1;
+
+    const scoreEl = (el) => {
+      if (!el || el.id === HOST_ID || el.closest('#' + HOST_ID)) return -1;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < -4 || rect.top > 18) return -1;
+      if (rect.height < 28 || rect.height > 64) return -1;
+      if (rect.width < Math.min(360, window.innerWidth * 0.45)) return -1;
+      const st = getComputedStyle(el);
+      if (st.display !== 'flex' && st.display !== 'grid') return -1;
+      if (st.visibility === 'hidden' || st.opacity === '0') return -1;
+      let sc = rect.width;
+      if (rect.right >= window.innerWidth - 20) sc += 500;
+      if (el.tagName === 'HEADER') sc += 300;
+      if (el.children.length >= 2) sc += 200;
+      return sc;
+    };
+
+    candidates.forEach((el) => {
+      const sc = scoreEl(el);
+      if (sc > bestScore) { bestScore = sc; best = el; }
+    });
+
+    if (!best) {
+      // Fallback scan of shallow top-of-viewport flex bars
+      const allDivs = document.querySelectorAll('body > div div');
+      for (let i = 0; i < Math.min(allDivs.length, 160); i += 1) {
+        const sc = scoreEl(allDivs[i]);
+        if (sc > bestScore) { bestScore = sc; best = allDivs[i]; }
+      }
+    }
+    return best;
+  }
+
+  const BG_PRESETS = [
+    { label: '默认', hex: '' },
+    { label: '薄荷浅绿', hex: '#edfbf3' },
+    { label: '纯净白', hex: '#ffffff' },
+    { label: '冰蓝浅', hex: '#eef6ff' },
+    { label: '暗灰', hex: '#181818' },
+    { label: '深海蓝', hex: '#111827' }
+  ];
 
   function mount() {
     if (!document.body) {
@@ -169,18 +265,14 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     const existing = document.getElementById(HOST_ID);
     if (existing) existing.remove();
 
-    let savedRight = 156;
-    try {
-      const n = Number(localStorage.getItem(POS_KEY));
-      if (Number.isFinite(n) && n >= 12 && n <= 900) savedRight = n;
-    } catch {}
+    let prefs = loadPrefs();
+    let reservedHeaderEl = null;
+    let reservedOrigPadRight = '';
+    let bandStyleEl = null;
 
     const host = document.createElement('div');
     host.id = HOST_ID;
-    host.style.cssText =
-      'position:fixed;top:4px;right:' +
-      savedRight +
-      'px;z-index:2147483000;-webkit-app-region:no-drag;pointer-events:auto;';
+    host.style.cssText = 'position:fixed;top:4px;right:156px;z-index:2147483000;-webkit-app-region:no-drag;pointer-events:auto;';
     document.body.appendChild(host);
 
     const shadow = host.attachShadow({ mode: 'open' });
@@ -189,19 +281,19 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         :host {
           all: initial;
           font-family: "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-          /* Dark theme aligned to ACV DESIGN.md (#181818 / #1e1e1e) */
           --bg-board: #181818;
           --bg-card: #1f1f22;
           --bg-subtle: #27272b;
+          --bg-pill: rgba(24, 24, 27, 0.72);
+          --bg-band: #141416;
           --bg-hover: rgba(255, 255, 255, 0.08);
           --fg: #ececef;
-          --fg-sec: rgba(255, 255, 255, 0.68);
-          --fg-muted: rgba(255, 255, 255, 0.48);
-          --border: rgba(255, 255, 255, 0.09);
-          --border-strong: rgba(255, 255, 255, 0.16);
-          --track: rgba(255, 255, 255, 0.13);
+          --fg-sec: rgba(255, 255, 255, 0.7);
+          --fg-muted: rgba(255, 255, 255, 0.5);
+          --border: rgba(255, 255, 255, 0.1);
+          --border-strong: rgba(255, 255, 255, 0.17);
+          --track: rgba(255, 255, 255, 0.14);
 
-          /* 3-tier health colors: safe=green, warn=orange, danger=red */
           --c-safe: #18a878;
           --c-safe-soft: rgba(24, 168, 120, 0.16);
           --c-safe-border: rgba(24, 168, 120, 0.36);
@@ -226,13 +318,17 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           --c-blue-border: rgba(59, 130, 246, 0.36);
 
           --shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
+          --cap-scale: 1;
+          --board-w: 448px;
+          --board-mh: 620px;
           color: var(--fg);
         }
         :host([data-theme="light"]) {
-          /* Light theme aligned to user ACV screenshots (soft mint surface) */
           --bg-board: #edfbf3;
           --bg-card: #f7fefa;
           --bg-subtle: #e5f6ec;
+          --bg-pill: rgba(247, 254, 250, 0.85);
+          --bg-band: #e2f6ea;
           --bg-hover: rgba(24, 168, 120, 0.11);
           --fg: #18181b;
           --fg-sec: #4b5563;
@@ -266,23 +362,46 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         * { box-sizing: border-box; }
         .wrap { display: inline-flex; align-items: center; -webkit-app-region: no-drag; user-select: none; }
 
-        /* ACV Topbar Ring Capsule (clean, blends into native header) */
+        /* Dedicated Top Band mode (full-width reserved header strip) */
+        :host([data-dock="top-band"]) .wrap {
+          width: 100%;
+          height: 100%;
+          padding: 0 14px;
+          background: var(--bg-band);
+          border-bottom: 1px solid var(--border);
+          justify-content: space-between;
+          backdrop-filter: blur(12px);
+        }
+        .band-label {
+          display: none;
+          align-items: center;
+          gap: 7px;
+          font-size: 11.5px;
+          font-weight: 600;
+          color: var(--fg-sec);
+        }
+        :host([data-dock="top-band"]) .band-label { display: inline-flex; }
+
+        /* ACV Topbar Ring Capsule */
         .capsule {
           display: inline-flex;
           align-items: center;
           gap: 4px;
           height: 30px;
-          padding: 0 8px 0 4px;
-          border-radius: 8px;
-          background: transparent;
+          padding: 0 9px 0 5px;
+          border-radius: 9px;
+          background: var(--bg-pill);
           color: var(--fg);
-          border: 1px solid transparent;
+          border: 1px solid var(--border);
+          backdrop-filter: blur(10px);
           font-variant-numeric: tabular-nums;
+          transform: scale(var(--cap-scale));
+          transform-origin: right center;
           transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         .capsule:hover {
           background: var(--bg-hover);
-          border-color: var(--border);
+          border-color: var(--border-strong);
         }
         .drag {
           width: 12px;
@@ -291,11 +410,15 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           align-items: center;
           justify-content: center;
           color: var(--fg-muted);
-          opacity: 0.45;
+          opacity: 0.5;
           font-size: 10px;
           cursor: grab;
         }
-        .capsule:hover .drag { opacity: 0.9; }
+        :host([data-dock="top-band"]) .drag,
+        :host([data-dock="header-slot"]) .drag {
+          display: none;
+        }
+        .capsule:hover .drag { opacity: 0.95; }
         .drag:active { cursor: grabbing; }
         .trigger {
           display: inline-flex;
@@ -326,20 +449,20 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .dual-lines strong { font-size: 11.5px; font-weight: 700; color: var(--fg); }
         .dual-lines span { font-size: 10.5px; color: var(--fg-sec); }
 
-        /* ACV Quota Board Drawer */
+        /* ACV Quota Board Drawer (Resizable & Custom Background) */
         .board {
           position: fixed;
-          top: 40px;
+          top: 42px;
           right: 14px;
-          width: 446px;
-          max-width: calc(100vw - 24px);
-          max-height: calc(100vh - 54px);
+          width: min(var(--board-w), calc(100vw - 24px));
+          max-height: min(var(--board-mh), calc(100vh - 56px));
           overflow: auto;
           border-radius: 14px;
           background: var(--bg-board);
           color: var(--fg);
           border: 1px solid var(--border-strong);
           box-shadow: var(--shadow);
+          backdrop-filter: blur(18px);
           display: none;
           font-size: 12.5px;
           line-height: 1.45;
@@ -354,7 +477,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .qb-head {
           position: sticky;
           top: 0;
-          z-index: 2;
+          z-index: 3;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -395,12 +518,85 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           cursor: pointer;
         }
         .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+        .btn.active { border-color: var(--c-safe); color: var(--c-safe-text); background: var(--c-safe-soft); }
         .btn.primary { background: var(--c-safe); border-color: var(--c-safe); color: #fff; font-weight: 600; }
         .btn.close { border-color: transparent; background: transparent; padding: 0 7px; }
 
-        .qb-body { padding: 13px 15px 16px; display: flex; flex-direction: column; gap: 11px; }
+        .qb-body { padding: 13px 15px 18px; display: flex; flex-direction: column; gap: 11px; position: relative; }
 
-        /* 3 meta cards */
+        /* Appearance / Dock Customizer Drawer inside Board */
+        .appear-card {
+          background: var(--bg-card);
+          border: 1px solid var(--border-strong);
+          border-radius: 12px;
+          padding: 12px 13px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .ap-title { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        .ap-row { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--fg-sec); }
+        .ap-row-head { display: flex; justify-content: space-between; align-items: center; }
+        .ap-row input[type="range"] { width: 100%; accent-color: var(--c-safe); cursor: pointer; }
+        .dock-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+        .dock-btn {
+          padding: 5px 6px;
+          border-radius: 8px;
+          border: 1px solid var(--border);
+          background: var(--bg-subtle);
+          color: var(--fg-sec);
+          font: inherit;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .dock-btn.active {
+          background: var(--c-safe-soft);
+          border-color: var(--c-safe-border);
+          color: var(--c-safe-text);
+        }
+        .swatches { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .swatch {
+          width: 22px;
+          height: 22px;
+          border-radius: 6px;
+          border: 1.5px solid var(--border-strong);
+          cursor: pointer;
+          padding: 0;
+          position: relative;
+        }
+        .swatch.active { outline: 2px solid var(--c-safe); outline-offset: 1px; }
+        .swatch-auto {
+          background: linear-gradient(135deg, #edfbf3 50%, #181818 50%);
+        }
+        .color-pick {
+          width: 26px;
+          height: 22px;
+          border: 1px solid var(--border-strong);
+          border-radius: 6px;
+          padding: 0;
+          background: transparent;
+          cursor: pointer;
+        }
+
+        /* Bottom-left resize grip */
+        .resize-grip {
+          position: sticky;
+          bottom: 4px;
+          left: 4px;
+          width: 18px;
+          height: 18px;
+          margin-top: -8px;
+          cursor: nesw-resize;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--fg-muted);
+          opacity: 0.6;
+          font-size: 12px;
+        }
+        .resize-grip:hover { opacity: 1; color: var(--fg); }
+
         .meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
         .meta-card {
           background: var(--bg-card);
@@ -423,7 +619,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         }
         .auth-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
-        /* Active model pool card */
         .pool-card {
           background: var(--bg-card);
           border: 1px solid var(--border);
@@ -464,7 +659,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .win-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
         .win-val { font-weight: 700; font-size: 12px; }
 
-        /* 20-cell ACV segmented bar */
         .seg-bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; height: 10px; }
         .seg-cell { border-radius: 3px; background: var(--track); overflow: hidden; position: relative; }
         .seg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
@@ -566,6 +760,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       </style>
 
       <div class="wrap">
+        <span class="band-label" id="band-label">◔ T3 Code 模型额度专属栏</span>
         <div class="capsule" id="capsule">
           <span class="drag" id="drag" title="按住左右拖动调整位置">⋮⋮</span>
           <button class="trigger" id="trigger" type="button" title="点击展开模型额度看板 (5H / 7D)">
@@ -584,30 +779,138 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     \`;
 
     const board = shadow.getElementById('board');
+    const capsule = shadow.getElementById('capsule');
     const trigger = shadow.getElementById('trigger');
     const drag = shadow.getElementById('drag');
     const topRingFg = shadow.getElementById('top-ring-fg');
-    let currentPayload = null;
 
-    function syncTheme() {
-      host.setAttribute('data-theme', detectHostDark() ? 'dark' : 'light');
+    let currentPayload = null;
+    let showAppearPanel = false;
+
+    function clearReservedSpace() {
+      if (reservedHeaderEl) {
+        try { reservedHeaderEl.style.paddingRight = reservedOrigPadRight; } catch {}
+        reservedHeaderEl = null;
+        reservedOrigPadRight = '';
+      }
+      if (bandStyleEl) {
+        bandStyleEl.remove();
+        bandStyleEl = null;
+      }
     }
-    syncTheme();
-    const themeObs = new MutationObserver(syncTheme);
+
+    function applyAppearanceTokens() {
+      const hostDark = detectHostDark();
+      const rgb = hexToRgb(prefs.customBg);
+      const alpha = (prefs.bgOpacity / 100).toFixed(2);
+
+      // Sizing CSS vars
+      host.style.setProperty('--cap-scale', String(prefs.capsuleScale / 100));
+      host.style.setProperty('--board-w', prefs.boardWidth + 'px');
+      host.style.setProperty('--board-mh', prefs.boardMaxHeight + 'px');
+
+      if (rgb) {
+        const isLightBg = rgbLum(rgb.r, rgb.g, rgb.b) >= 145;
+        host.setAttribute('data-theme', isLightBg ? 'light' : 'dark');
+        host.style.setProperty('--bg-board', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')');
+        host.style.setProperty('--bg-band', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')');
+        host.style.setProperty('--bg-pill', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + Math.min(0.95, prefs.bgOpacity / 100).toFixed(2) + ')');
+        host.style.setProperty('--bg-card', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? 10 : 12));
+        host.style.setProperty('--bg-subtle', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? -10 : 22));
+      } else {
+        host.setAttribute('data-theme', hostDark ? 'dark' : 'light');
+        host.style.removeProperty('--bg-board');
+        host.style.removeProperty('--bg-band');
+        host.style.removeProperty('--bg-pill');
+        host.style.removeProperty('--bg-card');
+        host.style.removeProperty('--bg-subtle');
+      }
+    }
+
+    function applyDockLayout() {
+      clearReservedSpace();
+      host.setAttribute('data-dock', prefs.dockMode);
+
+      const scale = prefs.capsuleScale / 100;
+      const capW = Math.round((capsule.offsetWidth || 96) * scale);
+      const capH = Math.round(30 * scale);
+
+      if (prefs.dockMode === 'top-band') {
+        const bandH = Math.max(36, capH + 8);
+        host.style.top = '0px';
+        host.style.left = '0px';
+        host.style.right = '0px';
+        host.style.height = bandH + 'px';
+        board.style.top = bandH + 6 + 'px';
+
+        // Reserve dedicated top strip above the app root cleanly
+        bandStyleEl = document.createElement('style');
+        bandStyleEl.id = BAND_STYLE_ID;
+        bandStyleEl.textContent =
+          'html { box-sizing: border-box !important; } ' +
+          'body { padding-top: ' + bandH + 'px !important; box-sizing: border-box !important; } ' +
+          '#root, #app, main { max-height: calc(100vh - ' + bandH + 'px); }';
+        document.head.appendChild(bandStyleEl);
+        return;
+      }
+
+      host.style.left = 'auto';
+      host.style.height = 'auto';
+
+      if (prefs.dockMode === 'header-slot') {
+        const headerEl = findHostHeaderBar();
+        if (headerEl) {
+          const rect = headerEl.getBoundingClientRect();
+          const st = getComputedStyle(headerEl);
+          const origPad = parseFloat(st.paddingRight) || 0;
+          const reserveW = capW + 16;
+
+          reservedHeaderEl = headerEl;
+          reservedOrigPadRight = headerEl.style.paddingRight;
+          headerEl.style.paddingRight = Math.round(origPad + reserveW) + 'px';
+
+          const topPos = Math.max(2, Math.round(rect.top + (rect.height - capH) / 2));
+          // Sit cleanly inside the newly reserved slot just left of original paddingRight (e.g. window buttons)
+          const rightPos = Math.max(10, Math.round(window.innerWidth - rect.right + origPad + 8));
+          host.style.top = topPos + 'px';
+          host.style.right = rightPos + 'px';
+          board.style.top = Math.round(rect.bottom + 6) + 'px';
+          return;
+        }
+      }
+
+      // Fallback / 'float' mode
+      host.style.top = '5px';
+      host.style.right = prefs.floatRight + 'px';
+      board.style.top = '42px';
+    }
+
+    function syncAllLayout() {
+      applyAppearanceTokens();
+      applyDockLayout();
+    }
+
+    syncAllLayout();
+    const themeObs = new MutationObserver(() => applyAppearanceTokens());
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
 
+    const onWinResize = () => applyDockLayout();
+    window.addEventListener('resize', onWinResize);
+
+    // Drag to reposition in float mode
     drag.addEventListener('pointerdown', (e) => {
+      if (prefs.dockMode !== 'float') return;
       e.preventDefault();
       const startX = e.clientX;
-      const startRight = parseFloat(host.style.right) || 156;
+      const startRight = prefs.floatRight;
       const onMove = (ev) => {
-        const nextRight = Math.max(12, Math.min(window.innerWidth - 180, Math.round(startRight - (ev.clientX - startX))));
-        host.style.right = nextRight + 'px';
+        prefs.floatRight = clampNum(startRight - (ev.clientX - startX), 12, window.innerWidth - 160, 156);
+        host.style.right = prefs.floatRight + 'px';
       };
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
-        try { localStorage.setItem(POS_KEY, String(parseFloat(host.style.right) || 156)); } catch {}
+        savePrefs(prefs);
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -623,6 +926,40 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     };
     document.addEventListener('click', onOutsideClick);
 
+    function wireBoardResizeGrip() {
+      const grip = board.querySelector('#resize-grip');
+      if (!grip) return;
+      grip.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startW = prefs.boardWidth;
+        const startH = prefs.boardMaxHeight;
+        const onMove = (ev) => {
+          // Board is anchored on the right -> dragging left expands width
+          prefs.boardWidth = clampNum(startW + (startX - ev.clientX), 360, 680, startW);
+          prefs.boardMaxHeight = clampNum(startH + (ev.clientY - startY), 420, 860, startH);
+          applyAppearanceTokens();
+          const wLbl = board.querySelector('#lbl-bw');
+          const hLbl = board.querySelector('#lbl-bh');
+          const wIn = board.querySelector('#in-bw');
+          const hIn = board.querySelector('#in-bh');
+          if (wLbl) wLbl.textContent = prefs.boardWidth + 'px';
+          if (hLbl) hLbl.textContent = prefs.boardMaxHeight + 'px';
+          if (wIn) wIn.value = String(prefs.boardWidth);
+          if (hIn) hIn.value = String(prefs.boardMaxHeight);
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          savePrefs(prefs);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
     function render(data) {
       currentPayload = data;
       const quota = data?.quota || {};
@@ -633,12 +970,15 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
       const t5 = shadow.getElementById('t5');
       const t7 = shadow.getElementById('t7');
+      const bandLbl = shadow.getElementById('band-label');
+      if (bandLbl) {
+        bandLbl.textContent = '◔ ' + (quota.planName || 'T3 Code') + ' · ' + activeModelName;
+      }
+
       if (primary) {
         const p5 = primary.fiveHour?.remainingPct;
         const p7 = primary.weekly?.remainingPct;
-        const h5 = resolveHealth(primary.fiveHour);
-        const h7 = resolveHealth(primary.weekly);
-        const overall = worstHealth(h5, h7);
+        const overall = worstHealth(resolveHealth(primary.fiveHour), resolveHealth(primary.weekly));
         t5.textContent = '5h ' + (p5 ?? '--') + '%';
         t7.textContent = '7d ' + (p7 ?? '--') + '%';
         const frac = p5 != null ? Math.max(0, Math.min(1, p5 / 100)) : 0;
@@ -658,6 +998,62 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       const resetText = primary?.fiveHour?.resetAt
         ? fmtShortReset(primary.fiveHour.resetAt) + ' (' + fmtCountdownZh(primary.fiveHour.msUntilReset) + ')'
         : '--';
+
+      const swatchesHtml = BG_PRESETS.map(
+        (sw) =>
+          '<button type="button" class="swatch ' +
+          (sw.hex === '' ? 'swatch-auto ' : '') +
+          (prefs.customBg.toLowerCase() === sw.hex.toLowerCase() ? 'active' : '') +
+          '" data-bg-hex="' +
+          sw.hex +
+          '" title="' +
+          sw.label +
+          '"' +
+          (sw.hex ? ' style="background:' + sw.hex + '"' : '') +
+          '></button>'
+      ).join('');
+
+      const appearHtml = showAppearPanel
+        ? \`
+          <div class="appear-card">
+            <div class="ap-title">
+              <span>外观、尺寸与顶部留位设置</span>
+              <button type="button" class="btn" data-act="reset-prefs">恢复默认</button>
+            </div>
+            <div class="ap-row">
+              <span>顶部显示位置（单独留空位不遮挡按钮）</span>
+              <div class="dock-group">
+                <button type="button" class="dock-btn \${prefs.dockMode === 'header-slot' ? 'active' : ''}" data-dock-set="header-slot">顶栏专属空槽</button>
+                <button type="button" class="dock-btn \${prefs.dockMode === 'top-band' ? 'active' : ''}" data-dock-set="top-band">顶部独立空带</button>
+                <button type="button" class="dock-btn \${prefs.dockMode === 'float' ? 'active' : ''}" data-dock-set="float">自由悬浮拖动</button>
+              </div>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>背景颜色（自动适配文字对比度）</span><span>\${prefs.customBg || '跟随宿主'}</span></div>
+              <div class="swatches">
+                \${swatchesHtml}
+                <input type="color" class="color-pick" id="in-bg-color" value="\${prefs.customBg || (detectHostDark() ? '#181818' : '#edfbf3')}" title="自定义任意背景色"/>
+              </div>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>背景不透明度</span><span id="lbl-op">\${prefs.bgOpacity}%</span></div>
+              <input type="range" id="in-op" min="65" max="100" step="1" value="\${prefs.bgOpacity}"/>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>顶栏框缩放大小</span><span id="lbl-cs">\${prefs.capsuleScale}%</span></div>
+              <input type="range" id="in-cs" min="80" max="135" step="5" value="\${prefs.capsuleScale}"/>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>看板宽度（也可拖左下角缩放）</span><span id="lbl-bw">\${prefs.boardWidth}px</span></div>
+              <input type="range" id="in-bw" min="360" max="680" step="8" value="\${prefs.boardWidth}"/>
+            </div>
+            <div class="ap-row">
+              <div class="ap-row-head"><span>看板最大高度</span><span id="lbl-bh">\${prefs.boardMaxHeight}px</span></div>
+              <input type="range" id="in-bh" min="420" max="860" step="10" value="\${prefs.boardMaxHeight}"/>
+            </div>
+          </div>
+        \`
+        : '';
 
       const authHtml =
         quota.status !== 'ok'
@@ -783,12 +1179,13 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
             \${quota.isDemo ? '<span class="demo-pill">演示预览</span>' : ''}
           </div>
           <div class="qb-head-r">
+            <button type="button" class="btn \${showAppearPanel ? 'active' : ''}" data-act="toggle-appear" title="自定义大小、背景色与顶部留位">⚙ 外观</button>
             <button type="button" class="btn" data-act="refresh">↻ 刷新</button>
-            <button type="button" class="btn" data-act="open-full" title="在浏览器打开完整版">↗</button>
             <button type="button" class="btn close" data-act="close" aria-label="关闭">✕</button>
           </div>
         </div>
         <div class="qb-body">
+          \${appearHtml}
           <div class="meta-grid">
             <div class="meta-card"><span class="meta-lbl">数据更新时间</span><strong class="meta-val">\${fmtDateTime(quota.updatedAt || data?.collectedAt)}</strong></div>
             <div class="meta-card"><span class="meta-lbl">下次自动刷新</span><strong class="meta-val">\${esc(nextRefText)}</strong></div>
@@ -797,14 +1194,25 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           \${authHtml}
           \${primaryHtml}
           \${othersHtml}
+          <div class="resize-grip" id="resize-grip" title="按住拖动自由调整看板大小">↙</div>
         </div>
       \`;
 
+      // Wire action buttons
       board.querySelectorAll('[data-act]').forEach((b) => {
-        b.addEventListener('click', () => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
           const act = b.dataset.act;
           if (act === 'close') board.classList.remove('open');
-          else if (act === 'copy-login') {
+          else if (act === 'toggle-appear') {
+            showAppearPanel = !showAppearPanel;
+            render(currentPayload);
+          } else if (act === 'reset-prefs') {
+            prefs = { ...DEFAULT_PREFS };
+            savePrefs(prefs);
+            syncAllLayout();
+            render(currentPayload);
+          } else if (act === 'copy-login') {
             navigator.clipboard?.writeText('agy login').catch(() => {});
             b.textContent = '已复制';
             setTimeout(() => { b.textContent = '复制 agy login'; }, 1500);
@@ -813,9 +1221,57 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
             sendBridge({ type: 'refresh' });
           } else if (act === 'recheck') sendBridge({ type: 'recheck' });
           else if (act === 'toggle-demo') sendBridge({ type: 'toggleDemo' });
-          else if (act === 'open-full') sendBridge({ type: 'openFull' });
         });
       });
+
+      // Wire dock selector
+      board.querySelectorAll('[data-dock-set]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          prefs.dockMode = b.dataset.dockSet;
+          savePrefs(prefs);
+          syncAllLayout();
+          render(currentPayload);
+        });
+      });
+
+      // Wire swatches & color picker
+      board.querySelectorAll('[data-bg-hex]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          prefs.customBg = b.dataset.bgHex;
+          savePrefs(prefs);
+          applyAppearanceTokens();
+          render(currentPayload);
+        });
+      });
+      const colorIn = board.querySelector('#in-bg-color');
+      colorIn?.addEventListener('input', (e) => {
+        prefs.customBg = e.target.value;
+        savePrefs(prefs);
+        applyAppearanceTokens();
+      });
+
+      // Wire range sliders
+      const bindRange = (id, lblId, key, unit, relayout) => {
+        const el = board.querySelector(id);
+        const lbl = board.querySelector(lblId);
+        if (!el) return;
+        el.addEventListener('input', () => {
+          prefs[key] = Number(el.value);
+          if (lbl) lbl.textContent = prefs[key] + unit;
+          applyAppearanceTokens();
+          if (relayout) applyDockLayout();
+        });
+        el.addEventListener('change', () => savePrefs(prefs));
+      };
+      bindRange('#in-op', '#lbl-op', 'bgOpacity', '%', false);
+      bindRange('#in-cs', '#lbl-cs', 'capsuleScale', '%', true);
+      bindRange('#in-bw', '#lbl-bw', 'boardWidth', 'px', false);
+      bindRange('#in-bh', '#lbl-bh', 'boardMaxHeight', 'px', false);
+
+      wireBoardResizeGrip();
+      applyDockLayout();
     }
 
     const timer = setInterval(() => {
@@ -828,7 +1284,9 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       destroy() {
         clearInterval(timer);
         themeObs.disconnect();
+        window.removeEventListener('resize', onWinResize);
         document.removeEventListener('click', onOutsideClick);
+        clearReservedSpace();
         host.remove();
       }
     };

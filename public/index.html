@@ -101,6 +101,28 @@
           <span>开启演示预览模式（未登录 agy 时体验看板样式与绿/橙/红状态）</span>
         </label>
         <div class="field">
+          <span>自定义看板背景颜色（留空跟随浅色薄荷 / 暗灰深色）</span>
+          <div class="bg-controls">
+            <div class="swatches" id="web-swatches">
+              <button type="button" class="swatch swatch-auto" data-web-bg="" title="默认跟随主题"></button>
+              <button type="button" class="swatch" data-web-bg="#edfbf3" style="background:#edfbf3" title="薄荷浅绿"></button>
+              <button type="button" class="swatch" data-web-bg="#ffffff" style="background:#ffffff" title="纯净白"></button>
+              <button type="button" class="swatch" data-web-bg="#eef6ff" style="background:#eef6ff" title="冰蓝浅"></button>
+              <button type="button" class="swatch" data-web-bg="#181818" style="background:#181818" title="暗灰"></button>
+              <button type="button" class="swatch" data-web-bg="#111827" style="background:#111827" title="深海蓝"></button>
+            </div>
+            <input id="input-web-bg-color" type="color" class="color-pick" value="#edfbf3" title="自选任意背景色" />
+          </div>
+        </div>
+        <div class="field">
+          <div class="range-head"><span>看板宽度</span><strong id="lbl-web-w">500px</strong></div>
+          <input id="input-web-w" type="range" min="380" max="760" step="10" value="500" />
+        </div>
+        <div class="field">
+          <div class="range-head"><span>顶栏胶囊缩放</span><strong id="lbl-web-scale">100%</strong></div>
+          <input id="input-web-scale" type="range" min="80" max="135" step="5" value="100" />
+        </div>
+        <div class="field">
           <span>外观主题</span>
           <div class="tri-group" role="group" aria-label="外观主题">
             <button type="button" class="tri-btn" data-theme-set="system">跟随系统</button>

@@ -49,6 +49,8 @@
   --c-blue-border: light-dark(rgba(37, 99, 235, 0.28), rgba(59, 130, 246, 0.36));
 
   --shadow: light-dark(0 12px 32px rgba(15, 23, 42, 0.12), 0 14px 36px rgba(0, 0, 0, 0.46));
+  --web-board-w: 500px;
+  --web-cap-scale: 1;
 }
 
 * {
@@ -139,6 +141,8 @@ code {
   color: var(--fg);
   font: inherit;
   cursor: pointer;
+  transform: scale(var(--web-cap-scale));
+  transform-origin: right center;
 }
 
 .acv-capsule:hover {
@@ -222,7 +226,7 @@ code {
 
 /* ==================== Board Layout ==================== */
 .board-container {
-  max-width: 500px;
+  max-width: var(--web-board-w);
   margin: 16px auto 36px;
   padding: 0 14px;
 }
@@ -800,6 +804,60 @@ body.mode-embed .board-container {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.bg-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1.5px solid var(--border-strong);
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch.active {
+  outline: 2px solid var(--c-safe);
+  outline-offset: 1px;
+}
+
+.swatch-auto {
+  background: linear-gradient(135deg, #edfbf3 50%, #181818 50%);
+}
+
+.color-pick {
+  width: 30px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.field input[type='range'] {
+  padding: 0;
+  accent-color: var(--c-safe);
+  cursor: pointer;
 }
 
 .toast {

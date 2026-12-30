@@ -107,6 +107,68 @@ window.addEventListener('storage', (e) => {
   if (e.key === 't3qp-color-scheme') applyTheme(getStoredTheme());
 });
 
+// Web UI custom background color & sizing
+const WEB_APPEAR_KEY = 't3qp-web-appear-v1';
+function loadWebAppear() {
+  try {
+    const raw = localStorage.getItem(WEB_APPEAR_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        bg: typeof p.bg === 'string' && /^#[0-9a-f]{6}$/i.test(p.bg) ? p.bg : '',
+        width: Math.max(380, Math.min(760, Number(p.width) || 500)),
+        scale: Math.max(80, Math.min(135, Number(p.scale) || 100))
+      };
+    }
+  } catch {}
+  return { bg: '', width: 500, scale: 100 };
+}
+let webAppear = loadWebAppear();
+function applyWebAppear() {
+  const root = document.documentElement;
+  root.style.setProperty('--web-board-w', `${webAppear.width}px`);
+  root.style.setProperty('--web-cap-scale', String(webAppear.scale / 100));
+  if (webAppear.bg) {
+    const m = webAppear.bg.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    if (m) {
+      const r = parseInt(m[1], 16);
+      const g = parseInt(m[2], 16);
+      const b = parseInt(m[3], 16);
+      const isLight = 0.2126 * r + 0.7152 * g + 0.0722 * b >= 145;
+      const shift = (d) => `rgb(${Math.max(0, Math.min(255, r + d))},${Math.max(0, Math.min(255, g + d))},${Math.max(0, Math.min(255, b + d))})`;
+      if (colorSchemeMeta) colorSchemeMeta.content = isLight ? 'light' : 'dark';
+      root.style.setProperty('--bg-page', webAppear.bg);
+      root.style.setProperty('--bg-board', webAppear.bg);
+      root.style.setProperty('--bg-topbar', shift(isLight ? -8 : 8));
+      root.style.setProperty('--bg-card', shift(isLight ? 10 : 12));
+      root.style.setProperty('--bg-subtle', shift(isLight ? -10 : 22));
+    }
+  } else {
+    root.style.removeProperty('--bg-page');
+    root.style.removeProperty('--bg-board');
+    root.style.removeProperty('--bg-topbar');
+    root.style.removeProperty('--bg-card');
+    root.style.removeProperty('--bg-subtle');
+    applyTheme(getStoredTheme());
+  }
+  const lblW = document.getElementById('lbl-web-w');
+  const lblS = document.getElementById('lbl-web-scale');
+  const inW = document.getElementById('input-web-w');
+  const inS = document.getElementById('input-web-scale');
+  const inC = document.getElementById('input-web-bg-color');
+  if (lblW) lblW.textContent = `${webAppear.width}px`;
+  if (lblS) lblS.textContent = `${webAppear.scale}%`;
+  if (inW) inW.value = String(webAppear.width);
+  if (inS) inS.value = String(webAppear.scale);
+  if (inC && webAppear.bg) inC.value = webAppear.bg;
+  document.querySelectorAll('[data-web-bg]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.webBg.toLowerCase() === webAppear.bg.toLowerCase());
+  });
+}
+function saveWebAppear() {
+  try { localStorage.setItem(WEB_APPEAR_KEY, JSON.stringify(webAppear)); } catch {}
+}
+
 // Top-layer helpers
 let supportsDisplayTransition;
 function canTransitionDisplay() {
@@ -492,7 +554,35 @@ document.getElementById('btn-theme').addEventListener('click', () => {
   applyTheme(next);
 });
 document.querySelectorAll('[data-theme-set]').forEach((btn) => {
-  btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+  btn.addEventListener('click', () => {
+    webAppear.bg = '';
+    saveWebAppear();
+    applyTheme(btn.dataset.themeSet);
+    applyWebAppear();
+  });
+});
+
+document.querySelectorAll('[data-web-bg]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    webAppear.bg = btn.dataset.webBg;
+    saveWebAppear();
+    applyWebAppear();
+  });
+});
+document.getElementById('input-web-bg-color')?.addEventListener('input', (e) => {
+  webAppear.bg = e.target.value;
+  saveWebAppear();
+  applyWebAppear();
+});
+document.getElementById('input-web-w')?.addEventListener('input', (e) => {
+  webAppear.width = Number(e.target.value) || 500;
+  saveWebAppear();
+  applyWebAppear();
+});
+document.getElementById('input-web-scale')?.addEventListener('input', (e) => {
+  webAppear.scale = Number(e.target.value) || 100;
+  saveWebAppear();
+  applyWebAppear();
 });
 document.getElementById('settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -521,6 +611,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 applyTheme(getStoredTheme());
+applyWebAppear();
 document.getElementById('label-mode-bar').textContent = state.barMode ? '完整看板' : '迷你条';
 fetchQuota({ force: true });
 setInterval(tickCountdown, 1000);
