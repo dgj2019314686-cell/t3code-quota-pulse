@@ -1,4 +1,4 @@
-export const HUD_PAYLOAD_VERSION = '2a-acv-1.4.0';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.4.1';
 
 /**
  * Antigravity-Context-Viewer-styled Shadow DOM HUD injected into T3 Code Desktop via CDP.
@@ -247,7 +247,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           --bg-board: #181818;
           --bg-card: #1f1f22;
           --bg-subtle: #27272b;
-          --bg-pill: rgba(24, 24, 27, 0.78);
+          --bg-pill: rgba(24, 24, 27, 0.88);
+          --bg-pill-hover: rgba(38, 38, 43, 0.95);
           --bg-hover: rgba(255, 255, 255, 0.08);
           --fg: #ececef;
           --fg-sec: rgba(255, 255, 255, 0.7);
@@ -289,7 +290,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           --bg-board: #edfbf3;
           --bg-card: #f8fefa;
           --bg-subtle: #e5f6ec;
-          --bg-pill: rgba(247, 254, 250, 0.86);
+          --bg-pill: rgba(247, 254, 250, 0.9);
+          --bg-pill-hover: rgba(232, 248, 239, 0.96);
           --bg-hover: rgba(24, 168, 120, 0.11);
           --fg: #18181b;
           --fg-sec: #4b5563;
@@ -341,7 +343,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         .capsule:hover {
-          background: var(--bg-hover);
+          background: var(--bg-pill-hover);
           border-color: var(--border-strong);
         }
         .drag {
@@ -760,15 +762,22 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
       if (rgb) {
         const isLightBg = rgbLum(rgb.r, rgb.g, rgb.b) >= 145;
+        const pillAlpha = Math.max(0.75, Math.min(0.98, prefs.bgOpacity / 100));
+        const hoverDelta = isLightBg ? -12 : 16;
+        const hr = Math.max(0, Math.min(255, Math.round(rgb.r + hoverDelta)));
+        const hg = Math.max(0, Math.min(255, Math.round(rgb.g + hoverDelta)));
+        const hb = Math.max(0, Math.min(255, Math.round(rgb.b + hoverDelta)));
         host.setAttribute('data-theme', isLightBg ? 'light' : 'dark');
         host.style.setProperty('--bg-board', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')');
-        host.style.setProperty('--bg-pill', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + Math.min(0.95, prefs.bgOpacity / 100).toFixed(2) + ')');
+        host.style.setProperty('--bg-pill', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + pillAlpha.toFixed(2) + ')');
+        host.style.setProperty('--bg-pill-hover', 'rgba(' + hr + ',' + hg + ',' + hb + ',' + Math.min(1, pillAlpha + 0.04).toFixed(2) + ')');
         host.style.setProperty('--bg-card', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? 10 : 12));
         host.style.setProperty('--bg-subtle', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? -10 : 22));
       } else {
         host.setAttribute('data-theme', hostDark ? 'dark' : 'light');
         host.style.removeProperty('--bg-board');
         host.style.removeProperty('--bg-pill');
+        host.style.removeProperty('--bg-pill-hover');
         host.style.removeProperty('--bg-card');
         host.style.removeProperty('--bg-subtle');
       }
