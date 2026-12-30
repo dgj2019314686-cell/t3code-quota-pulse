@@ -309,19 +309,19 @@ export class CdpHudBridge {
       await this.onAction(msg);
     }
     if (msg.type === 'refresh' || msg.type === 'recheck' || msg.type === 'toggleDemo') {
-      await this.broadcastLatest({ forceQuota: true });
+      await this.broadcastLatest({ forceQuota: true, bypassCooldown: msg.type !== 'refresh' });
     }
   }
 
-  async pushToSession(session, { forceQuota = false } = {}) {
-    const payload = await this.getPayload({ forceQuota });
+  async pushToSession(session, { forceQuota = false, bypassCooldown = false } = {}) {
+    const payload = await this.getPayload({ forceQuota, bypassCooldown });
     const expr = `window.__T3QP_HUD__ && window.__T3QP_HUD__.update(${JSON.stringify(payload)});`;
     await session.send('Runtime.evaluate', { expression: expr, awaitPromise: false });
   }
 
-  async broadcastLatest({ forceQuota = false } = {}) {
+  async broadcastLatest({ forceQuota = false, bypassCooldown = false } = {}) {
     if (this.sessions.size === 0) return;
-    const payload = await this.getPayload({ forceQuota });
+    const payload = await this.getPayload({ forceQuota, bypassCooldown });
     const expr = `window.__T3QP_HUD__ && window.__T3QP_HUD__.update(${JSON.stringify(payload)});`;
     await Promise.allSettled(
       Array.from(this.sessions.values()).map((sess) =>

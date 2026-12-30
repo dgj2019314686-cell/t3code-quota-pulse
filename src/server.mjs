@@ -229,12 +229,13 @@ export function createAppServer({
   let cdpBridge = null;
   const origin = `http://${host}:${port}`;
 
-  async function buildQuotaPayload({ forceQuota = false } = {}) {
+  async function buildQuotaPayload({ forceQuota = false, bypassCooldown = false } = {}) {
     const t3 = collectT3ActiveContext({ userdataDir });
     const quota = settings.quotaDemoPreview
       ? buildDemoQuotaSnapshot(Date.now())
       : await quotaAdapter.fetch({
           force: forceQuota,
+          bypassCooldown,
           agyDataDir: settings.agyDataDir,
           minCacheMs: settings.refreshIntervalSec * 1000
         });
@@ -259,9 +260,9 @@ export function createAppServer({
 
   function applySettingsUpdate(patch) {
     settings = saveSettings(patch);
-    quotaAdapter.cache = null;
+    quotaAdapter.invalidate();
     if (cdpBridge) {
-      cdpBridge.broadcastLatest({ forceQuota: true }).catch(() => {});
+      cdpBridge.broadcastLatest({ forceQuota: true, bypassCooldown: true }).catch(() => {});
     }
     return settings;
   }
@@ -275,10 +276,10 @@ export function createAppServer({
       onAction: async (msg) => {
         if (msg.type === 'toggleDemo') {
           settings = saveSettings({ quotaDemoPreview: !settings.quotaDemoPreview });
-          quotaAdapter.cache = null;
+          quotaAdapter.invalidate();
         } else if (msg.type === 'recheck') {
           settings = saveSettings({ quotaDemoPreview: false });
-          quotaAdapter.cache = null;
+          quotaAdapter.invalidate();
         } else if (msg.type === 'openFull') {
           openExternalUrl(origin);
         }

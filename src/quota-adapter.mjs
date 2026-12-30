@@ -9,6 +9,7 @@ const execFileAsync = promisify(execFile);
 export const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
 export const SEVEN_DAY_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_MANUAL_COOLDOWN_MS = 10_000;
+const AGY_USAGE_TIMEOUT_MS = 35_000;
 
 function toFiniteNumber(v) {
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
@@ -36,9 +37,9 @@ export function parsePercentToFraction(val) {
 /**
  * ACV-aligned 3-tier quota health & pacing model:
  *   healthLevel:
- *     - 'safe'    (green #18A878 / #10B981): healthy quota & normal/surplus pace
- *     - 'warn'    (orange #F59E0B / #D97706): slightly unhealthy (<=35% left or pace diff in [-20, -5])
- *     - 'danger'  (red #EF4444 / #DC2626): dangerous (<=15% left or pace diff < -20)
+ *     - 'safe'    (green #18A878 / #16A34A): healthy quota & normal/surplus pace
+ *     - 'warn'    (orange #F59E0B): slightly unhealthy (<=35% left or pace diff in [-20, -5])
+ *     - 'danger'  (red #EF4444): dangerous (<=15% left or pace diff < -20)
  *     - 'unknown' (gray): awaiting sync
  */
 export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs = Date.now()) {
@@ -79,10 +80,7 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
       } else if (remainingPct <= 35 || (!suppressEarlyWeeklyWarn && paceDeltaPct < -4)) {
         healthLevel = 'warn';
         paceStatus = 'tight';
-        paceLabel =
-          paceDeltaPct < -4
-            ? `偏快 ${paceDeltaPct}%`
-            : `偏低 ${remainingPct}%`;
+        paceLabel = paceDeltaPct < -4 ? `偏快 ${paceDeltaPct}%` : `偏低 ${remainingPct}%`;
       } else if (paceDeltaPct >= 10) {
         healthLevel = 'safe';
         paceStatus = 'generous';
@@ -101,6 +99,10 @@ export function computeWindowPace(remainingFraction, resetAtIso, windowMs, nowMs
         healthLevel = 'warn';
         paceStatus = 'tight';
         paceLabel = `偏低 ${remainingPct}%`;
+      } else if (remainingPct >= 100) {
+        healthLevel = 'safe';
+        paceStatus = 'generous';
+        paceLabel = '满额 100%';
       } else {
         healthLevel = 'safe';
         paceStatus = 'generous';
@@ -139,6 +141,25 @@ export function resolveAgyExecutable(userdataDir) {
   const winDefault = path.join(os.homedir(), 'AppData', 'Local', 'agy', 'bin', 'agy.exe');
   if (fs.existsSync(winDefault)) return winDefault;
   return 'agy';
+}
+
+/**
+ * Strip nested-agent/SSH env vars that force `agy` to skip the OS Keyring
+ * where `agy login` stores the user's OAuth credentials.
+ */
+export function buildCleanAgyEnv(agyDataDir = '') {
+  const env = { ...process.env };
+  const stripPrefixes = ['ANTIGRAVITY_', 'AGY_', 'SSH_'];
+  const stripExact = new Set(['GEMINI_HOME']);
+  for (const key of Object.keys(env)) {
+    if (stripExact.has(key) || stripPrefixes.some((p) => key.startsWith(p))) {
+      delete env[key];
+    }
+  }
+  if (agyDataDir && typeof agyDataDir === 'string' && agyDataDir.trim()) {
+    env.ANTIGRAVITY_DATA_DIR = agyDataDir.trim();
+  }
+  return env;
 }
 
 function classifyWindowKind(raw) {
@@ -199,16 +220,30 @@ function extractResetIsoFromEntry(obj) {
   return null;
 }
 
+function parseModelsFromGroupDescription(desc) {
+  if (!desc || typeof desc !== 'string') return [];
+  const m = desc.match(/Models within this group:\s*(.+)$/i);
+  if (!m) return [];
+  return m[1]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((name) => ({ name, efforts: null, badge: null }));
+}
+
 export function normalizeQuotaPayloadFromAgyJson(rawJson, nowMs = Date.now()) {
   if (!rawJson || typeof rawJson !== 'object') return null;
 
   const root = Array.isArray(rawJson) ? { rows: rawJson } : rawJson;
+  const cmdData = root.command?.data || root.data || null;
 
   const planName =
     root.planName ||
     root.plan_name ||
     root.plan?.name ||
     (typeof root.plan === 'string' ? root.plan : null) ||
+    cmdData?.planName ||
+    cmdData?.plan ||
     root.tier ||
     root.subscriptionTier ||
     root.userStatus?.planStatus?.planInfo?.planName ||
@@ -218,185 +253,183 @@ export function normalizeQuotaPayloadFromAgyJson(rawJson, nowMs = Date.now()) {
     root.email ||
     root.accountEmail ||
     root.account?.email ||
+    cmdData?.email ||
     root.userStatus?.email ||
     null;
 
-  const credits = root.credits ?? root.aiCredits ?? root.modelCredits ?? null;
+  const credits = root.credits ?? cmdData?.credits ?? root.aiCredits ?? root.modelCredits ?? null;
   const pools = [];
 
-  const candidateRows =
-    root.rows ||
-    root.limits ||
-    root.quotas ||
-    root.quotaLimits ||
-    root.items ||
-    root.buckets ||
-    root.groups ||
-    root.modelGroups ||
-    root.pools ||
-    null;
+  // Primary official `agy usage --json` format: command.data.groups[].buckets[]
+  const officialGroups = Array.isArray(cmdData?.groups)
+    ? cmdData.groups
+    : Array.isArray(root.groups)
+      ? root.groups
+      : null;
 
-  if (Array.isArray(candidateRows) && candidateRows.length > 0) {
-    const byGroup = new Map();
+  if (officialGroups && officialGroups.length > 0 && officialGroups.some((g) => Array.isArray(g?.buckets))) {
+    for (const grp of officialGroups) {
+      if (!grp || typeof grp !== 'object') continue;
+      let fiveHour = null;
+      let weekly = null;
 
-    for (const item of candidateRows) {
-      if (!item || typeof item !== 'object') continue;
-
-      const w5 = item.fiveHour || item.five_hour || item['5h'] || item.window5h || item.shortTerm || null;
-      const w7 = item.weekly || item.sevenDay || item.seven_day || item['7d'] || item.window7d || null;
-      if (w5 || w7) {
-        pools.push({
-          id: item.id || item.groupId || item.name || `pool-${pools.length}`,
-          name: item.name || item.label || item.modelGroup || item.group || 'Model Pool',
-          models: Array.isArray(item.models) ? item.models : [],
-          notice: item.notice || null,
-          available: item.available !== false && item.isExhausted !== true,
-          fiveHour: computeWindowPace(
-            extractRemainingFromEntry(w5),
-            extractResetIsoFromEntry(w5),
-            FIVE_HOUR_MS,
-            nowMs
-          ),
-          weekly: computeWindowPace(
-            extractRemainingFromEntry(w7),
-            extractResetIsoFromEntry(w7),
-            SEVEN_DAY_MS,
-            nowMs
-          )
-        });
-        continue;
+      for (const b of Array.isArray(grp.buckets) ? grp.buckets : []) {
+        const kind = classifyWindowKind(b.window || b.id || b.name);
+        const rem = extractRemainingFromEntry(b);
+        const resetIso = extractResetIsoFromEntry(b);
+        if (kind === 'fiveHour') {
+          fiveHour = computeWindowPace(rem, resetIso, FIVE_HOUR_MS, nowMs);
+        } else if (kind === 'weekly') {
+          weekly = computeWindowPace(rem, resetIso, SEVEN_DAY_MS, nowMs);
+        }
       }
 
-      const groupName =
-        item.modelGroup ||
-        item.model_group ||
-        item.group ||
-        item.pool ||
-        item.category ||
-        item.name ||
-        item.label ||
-        'Default Pool';
+      const models =
+        Array.isArray(grp.models) && grp.models.length > 0
+          ? grp.models
+          : parseModelsFromGroupDescription(grp.description);
 
-      const winKind = classifyWindowKind(
-        item.window || item.limit || item.limitType || item.period || item.bucket || item.type || item.name
-      );
+      const isAvailable =
+        (fiveHour?.remainingPct === null || fiveHour?.remainingPct > 0) &&
+        (weekly?.remainingPct === null || weekly?.remainingPct > 0);
 
+      pools.push({
+        id: (grp.id || grp.name || `pool-${pools.length}`).toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        name: grp.name || 'Model Pool',
+        models,
+        notice: null,
+        available: grp.available !== false && isAvailable,
+        fiveHour: fiveHour || computeWindowPace(null, null, FIVE_HOUR_MS, nowMs),
+        weekly: weekly || computeWindowPace(null, null, SEVEN_DAY_MS, nowMs)
+      });
+    }
+  }
+
+  // Fallback Strategy 1: generic rows / limits / quotas / pools
+  if (pools.length === 0) {
+    const candidateRows =
+      root.rows ||
+      root.limits ||
+      root.quotas ||
+      root.quotaLimits ||
+      root.items ||
+      root.buckets ||
+      root.modelGroups ||
+      root.pools ||
+      null;
+
+    if (Array.isArray(candidateRows) && candidateRows.length > 0) {
+      const byGroup = new Map();
+
+      for (const item of candidateRows) {
+        if (!item || typeof item !== 'object') continue;
+
+        const w5 = item.fiveHour || item.five_hour || item['5h'] || item.window5h || item.shortTerm || null;
+        const w7 = item.weekly || item.sevenDay || item.seven_day || item['7d'] || item.window7d || null;
+        if (w5 || w7) {
+          pools.push({
+            id: item.id || item.groupId || item.name || `pool-${pools.length}`,
+            name: item.name || item.label || item.modelGroup || item.group || 'Model Pool',
+            models: Array.isArray(item.models) ? item.models : [],
+            notice: item.notice || null,
+            available: item.available !== false && item.isExhausted !== true,
+            fiveHour: computeWindowPace(
+              extractRemainingFromEntry(w5),
+              extractResetIsoFromEntry(w5),
+              FIVE_HOUR_MS,
+              nowMs
+            ),
+            weekly: computeWindowPace(
+              extractRemainingFromEntry(w7),
+              extractResetIsoFromEntry(w7),
+              SEVEN_DAY_MS,
+              nowMs
+            )
+          });
+          continue;
+        }
+
+        const groupName =
+          item.modelGroup ||
+          item.model_group ||
+          item.group ||
+          item.pool ||
+          item.category ||
+          item.name ||
+          item.label ||
+          'Default Pool';
+
+        const winKind = classifyWindowKind(
+          item.window || item.limit || item.limitType || item.period || item.bucket || item.type || item.name
+        );
+
+        if (!byGroup.has(groupName)) {
+          byGroup.set(groupName, {
+            id: groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+            name: groupName,
+            models: Array.isArray(item.models) ? item.models : [],
+            notice: item.notice || null,
+            available: true,
+            fiveHour: null,
+            weekly: null
+          });
+        }
+        const g = byGroup.get(groupName);
+        if (item.available === false || item.isExhausted === true) g.available = false;
+        if (Array.isArray(item.models) && item.models.length > g.models.length) g.models = item.models;
+
+        const rem = extractRemainingFromEntry(item);
+        const resetIso = extractResetIsoFromEntry(item);
+        if (winKind === 'fiveHour') {
+          g.fiveHour = computeWindowPace(rem, resetIso, FIVE_HOUR_MS, nowMs);
+        } else if (winKind === 'weekly') {
+          g.weekly = computeWindowPace(rem, resetIso, SEVEN_DAY_MS, nowMs);
+        } else if (!g.fiveHour) {
+          g.fiveHour = computeWindowPace(rem, resetIso, FIVE_HOUR_MS, nowMs);
+        }
+      }
+
+      if (pools.length === 0 && byGroup.size > 0) {
+        for (const g of byGroup.values()) {
+          pools.push({
+            ...g,
+            fiveHour: g.fiveHour || computeWindowPace(null, null, FIVE_HOUR_MS, nowMs),
+            weekly: g.weekly || computeWindowPace(null, null, SEVEN_DAY_MS, nowMs)
+          });
+        }
+      }
+    }
+  }
+
+  // Fallback Strategy 2: TSV `response` string if command.data is missing
+  if (pools.length === 0 && typeof root.response === 'string' && root.response.includes('\t')) {
+    const byGroup = new Map();
+    for (const line of root.response.split(/\r?\n/)) {
+      const parts = line.split('\t');
+      if (parts.length < 3) continue;
+      const [groupName, label, pctStr, resetStr = ''] = parts;
       if (!byGroup.has(groupName)) {
         byGroup.set(groupName, {
           id: groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           name: groupName,
-          models: Array.isArray(item.models) ? item.models : [],
-          notice: item.notice || null,
+          models: [],
+          notice: null,
           available: true,
           fiveHour: null,
           weekly: null
         });
       }
       const g = byGroup.get(groupName);
-      if (item.available === false || item.isExhausted === true) g.available = false;
-      if (Array.isArray(item.models) && item.models.length > g.models.length) g.models = item.models;
-
-      if (Array.isArray(item.windows)) {
-        for (const sub of item.windows) {
-          const sk = classifyWindowKind(sub.window || sub.limit || sub.period || sub.name || sub.type);
-          if (sk === 'fiveHour') {
-            g.fiveHour = computeWindowPace(
-              extractRemainingFromEntry(sub),
-              extractResetIsoFromEntry(sub),
-              FIVE_HOUR_MS,
-              nowMs
-            );
-          } else if (sk === 'weekly') {
-            g.weekly = computeWindowPace(
-              extractRemainingFromEntry(sub),
-              extractResetIsoFromEntry(sub),
-              SEVEN_DAY_MS,
-              nowMs
-            );
-          }
-        }
-        continue;
-      }
-
-      const rem = extractRemainingFromEntry(item);
-      const resetIso = extractResetIsoFromEntry(item);
-      if (winKind === 'fiveHour') {
-        g.fiveHour = computeWindowPace(rem, resetIso, FIVE_HOUR_MS, nowMs);
-      } else if (winKind === 'weekly') {
-        g.weekly = computeWindowPace(rem, resetIso, SEVEN_DAY_MS, nowMs);
-      } else if (!g.fiveHour) {
-        g.fiveHour = computeWindowPace(rem, resetIso, FIVE_HOUR_MS, nowMs);
-      }
+      const kind = classifyWindowKind(label);
+      const resetIso = resetStr.trim() || null;
+      if (kind === 'fiveHour') g.fiveHour = computeWindowPace(pctStr, resetIso, FIVE_HOUR_MS, nowMs);
+      else if (kind === 'weekly') g.weekly = computeWindowPace(pctStr, resetIso, SEVEN_DAY_MS, nowMs);
     }
-
-    if (pools.length === 0 && byGroup.size > 0) {
-      for (const g of byGroup.values()) {
-        pools.push({
-          ...g,
-          fiveHour: g.fiveHour || computeWindowPace(null, null, FIVE_HOUR_MS, nowMs),
-          weekly: g.weekly || computeWindowPace(null, null, SEVEN_DAY_MS, nowMs)
-        });
-      }
-    }
-  }
-
-  const modelList =
-    root.models ||
-    root.userStatus?.cascadeModelConfigData?.clientModelConfigs ||
-    null;
-  if (pools.length === 0 && Array.isArray(modelList)) {
-    const grouped = new Map();
-    for (const m of modelList) {
-      const label = m.label || m.name || m.model || 'Unknown';
-      const isGemini = /gemini|orchestrator/i.test(label);
-      const poolId = isGemini ? 'gemini' : 'shared';
-      const poolName = isGemini ? 'Gemini Models' : 'Claude and GPT models';
-      if (!grouped.has(poolId)) {
-        grouped.set(poolId, {
-          id: poolId,
-          name: poolName,
-          models: [],
-          notice: null,
-          available: true,
-          fiveHourRaw: null,
-          weeklyRaw: null
-        });
-      }
-      const g = grouped.get(poolId);
-      g.models.push({
-        name: label,
-        badge: m.tagTitle || (m.isNew ? 'New' : null),
-        efforts: m.efforts || null
-      });
-      const q = m.quotaInfo || m.quota || null;
-      if (q) {
-        if (!g.fiveHourRaw && (q.remainingFraction != null || q.fiveHour)) {
-          g.fiveHourRaw = q.fiveHour || q;
-        }
-        if (!g.weeklyRaw && q.weekly) {
-          g.weeklyRaw = q.weekly;
-        }
-      }
-    }
-    for (const g of grouped.values()) {
+    for (const g of byGroup.values()) {
       pools.push({
-        id: g.id,
-        name: g.name,
-        models: g.models,
-        notice: g.notice,
-        available: g.available,
-        fiveHour: computeWindowPace(
-          extractRemainingFromEntry(g.fiveHourRaw),
-          extractResetIsoFromEntry(g.fiveHourRaw),
-          FIVE_HOUR_MS,
-          nowMs
-        ),
-        weekly: computeWindowPace(
-          extractRemainingFromEntry(g.weeklyRaw),
-          extractResetIsoFromEntry(g.weeklyRaw),
-          SEVEN_DAY_MS,
-          nowMs
-        )
+        ...g,
+        fiveHour: g.fiveHour || computeWindowPace(null, null, FIVE_HOUR_MS, nowMs),
+        weekly: g.weekly || computeWindowPace(null, null, SEVEN_DAY_MS, nowMs)
       });
     }
   }
@@ -444,9 +477,8 @@ export function buildDemoQuotaSnapshot(nowMs = Date.now()) {
         available: true,
         notice: null,
         models: [
-          { name: 'Claude Opus 5.6', efforts: 'Max/High/Medium', badge: null },
-          { name: 'Claude Sonnet 5.5', efforts: 'High/Medium', badge: null },
-          { name: 'GPT-6.3 Astra', efforts: 'High/Medium/Low', badge: null }
+          { name: 'Claude Opus 5.5', efforts: 'Max/High/Medium', badge: null },
+          { name: 'Claude Sonnet 5.5', efforts: 'High/Medium', badge: null }
         ],
         weekly: computeWindowPace(1.0, weeklyReset, SEVEN_DAY_MS, nowMs),
         fiveHour: computeWindowPace(1.0, fiveHourReset, FIVE_HOUR_MS, nowMs)
@@ -464,13 +496,17 @@ export class QuotaAdapter {
     this.inFlight = null;
   }
 
+  invalidate() {
+    this.cache = null;
+    this.lastFetchedAt = 0;
+  }
+
   async checkLoginStatus({ agyDataDir = '' } = {}) {
     const agyBin = resolveAgyExecutable(this.userdataDir);
-    const env = { ...process.env };
-    if (agyDataDir && agyDataDir.trim()) env.ANTIGRAVITY_DATA_DIR = agyDataDir.trim();
+    const env = buildCleanAgyEnv(agyDataDir);
     try {
       const { stdout, stderr } = await execFileAsync(agyBin, ['login', '--status'], {
-        timeout: 8_000,
+        timeout: 12_000,
         windowsHide: true,
         env
       });
@@ -488,9 +524,17 @@ export class QuotaAdapter {
     }
   }
 
-  async fetch({ force = false, agyDataDir = '', minCacheMs = 120_000 } = {}) {
+  async fetch({ force = false, bypassCooldown = false, agyDataDir = '', minCacheMs = 120_000 } = {}) {
     const now = Date.now();
-    const effectiveMinCache = force ? MIN_MANUAL_COOLDOWN_MS : Math.max(60_000, minCacheMs);
+    // Never serve a stale auth_required/error cache when user explicitly clicks refresh
+    const isStaleError = this.cache && this.cache.status !== 'ok';
+    const effectiveMinCache =
+      bypassCooldown || (force && isStaleError)
+        ? 0
+        : force
+          ? MIN_MANUAL_COOLDOWN_MS
+          : Math.max(60_000, minCacheMs);
+
     if (this.cache && now - this.lastFetchedAt < effectiveMinCache) {
       return this.cache;
     }
@@ -505,15 +549,12 @@ export class QuotaAdapter {
   async _doFetch({ agyDataDir }) {
     const nowMs = Date.now();
     const agyBin = resolveAgyExecutable(this.userdataDir);
-    const env = { ...process.env };
-    if (agyDataDir && typeof agyDataDir === 'string' && agyDataDir.trim()) {
-      env.ANTIGRAVITY_DATA_DIR = agyDataDir.trim();
-    }
+    const env = buildCleanAgyEnv(agyDataDir);
 
     let result;
     try {
       const { stdout, stderr } = await execFileAsync(agyBin, ['usage', '--json'], {
-        timeout: 15_000,
+        timeout: AGY_USAGE_TIMEOUT_MS,
         windowsHide: true,
         env
       });
@@ -526,7 +567,7 @@ export class QuotaAdapter {
           isDemo: false,
           status: 'auth_required',
           statusMessage:
-            '当前命令行 `agy` 尚未登录（T3 Code 内部实例凭证与全局 CLI 隔离）。在终端运行一次 `agy login` 后点击刷新即可同步真实 5H / 7D 额度。',
+            '当前命令行 `agy` 尚未登录。在终端运行一次 `agy login` 后点击刷新即可同步真实 5H / 7D 额度。',
           agyBinary: agyBin,
           updatedAt: new Date(nowMs).toISOString(),
           planName: null,
@@ -566,7 +607,7 @@ export class QuotaAdapter {
             source: 'agy_cli',
             isDemo: false,
             status: 'unparsed',
-            statusMessage: '已收到 `agy usage --json` 响应，但字段格式与现有映射存在差异（可在下方展开查看原始 JSON）',
+            statusMessage: '已收到 `agy usage --json` 响应，但未解析出额度池（可在设置中查看原始 JSON）',
             agyBinary: agyBin,
             updatedAt: new Date(nowMs).toISOString(),
             planName: normalized?.planName || null,

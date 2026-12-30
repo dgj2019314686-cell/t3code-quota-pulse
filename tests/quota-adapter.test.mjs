@@ -50,6 +50,58 @@ test('computeWindowPace maps 3-tier healthLevel (safe=green, warn=orange, danger
   assert.equal(dangerLow.healthLevel, 'danger');
 });
 
+test('normalizeQuotaPayloadFromAgyJson parses official command.data.groups[].buckets[] format', () => {
+  const now = Date.parse('2026-12-30T02:47:00Z');
+  const official = {
+    conversation_id: '',
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium',
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 0.72378,
+                reset_time: '2027-01-03T08:08:18Z'
+              },
+              {
+                id: 'gemini-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 0.67525,
+                reset_time: '2026-12-30T07:03:40Z'
+              }
+            ]
+          },
+          {
+            name: 'Claude and GPT models',
+            description: 'Models within this group: Claude Opus 5.5, Claude Sonnet 5.5',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 1 },
+              { id: '3p-5h', window: '5h', remaining_fraction: 1 }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  const out = normalizeQuotaPayloadFromAgyJson(official, now);
+  assert.equal(out.pools.length, 2);
+  assert.equal(out.pools[0].name, 'Gemini Models');
+  assert.equal(out.pools[0].weekly.remainingPct, 72);
+  assert.equal(out.pools[0].fiveHour.remainingPct, 68);
+  assert.equal(out.pools[0].models.length, 3);
+  assert.equal(out.pools[0].models[0].name, 'Gemini Neon');
+  assert.equal(out.pools[1].fiveHour.remainingPct, 100);
+  assert.equal(out.pools[1].weekly.paceLabel, '满额 100%');
+});
+
 test('normalizeQuotaPayloadFromAgyJson parses flat window row format', () => {
   const now = Date.parse('2026-12-30T00:00:00Z');
   const raw = {

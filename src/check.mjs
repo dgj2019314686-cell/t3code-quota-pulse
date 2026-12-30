@@ -19,7 +19,13 @@ console.log(
       configuredProviders: t3.configuredProviders.map((p) => p.driver),
       agySignedIn: auth.signedIn,
       quotaStatus: quota.status,
-      poolsCount: quota.pools?.length || 0
+      poolsCount: quota.pools?.length || 0,
+      pools: (quota.pools || []).map((p) => ({
+        name: p.name,
+        fiveHour: `${p.fiveHour?.remainingPct ?? '--'}% (${p.fiveHour?.paceLabel || '--'}, ${p.fiveHour?.healthLevel})`,
+        weekly: `${p.weekly?.remainingPct ?? '--'}% (${p.weekly?.paceLabel || '--'}, ${p.weekly?.healthLevel})`,
+        modelsCount: p.models?.length || 0
+      }))
     },
     null,
     2
