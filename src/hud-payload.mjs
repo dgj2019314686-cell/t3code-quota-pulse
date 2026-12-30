@@ -1,17 +1,14 @@
-export const HUD_PAYLOAD_VERSION = '2a-acv-1.3.0';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.4.0';
 
 /**
- * Generates an Antigravity-Context-Viewer-styled Shadow DOM HUD injected into
- * T3 Code's Electron renderer via CDP.
+ * Antigravity-Context-Viewer-styled Shadow DOM HUD injected into T3 Code Desktop via CDP.
  *
- * New in 1.3.0:
- *   - Dedicated top space docking modes (zero React DOM mutation):
- *       1. 'header-slot': reserves a real gap inside T3 Code's top header bar and anchors into it
- *       2. 'top-band':    carves out a dedicated slim top bar above the entire app viewport
- *       3. 'float':       free floating capsule draggable horizontally along the top edge
- *   - Custom size controls: capsule scale (80%-135%), board width (360-680px), board maxHeight (420-860px),
- *     plus direct drag-to-resize handle on the bottom-left corner of the expanded board
- *   - Custom background color & opacity: 6 presets + native color picker + opacity slider + auto WCAG text contrast
+ * v1.4.0:
+ *   - Restores clean free-movable positioning (drag capsule via ⋮⋮ anywhere along the top/screen,
+ *     and drag the expanded board by its header; positions persist in localStorage)
+ *   - Fixes header button wrapping/overflow, meta-card truncation, and resize grip overlap
+ *   - Keeps custom size controls (capsule scale, board width/height, corner resize) &
+ *     custom background color/opacity with automatic text contrast
  *   - 3-tier health colors: safe (green), warn (orange), danger (red)
  */
 export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } = {}) {
@@ -24,7 +21,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   const SIDECAR_ORIGIN = ${originLiteral};
   const HOST_ID = 't3qp-inapp-hud-host';
   const BAND_STYLE_ID = 't3qp-inapp-dock-style';
-  const PREFS_KEY = 't3qp-inapp-prefs-v2';
+  const PREFS_KEY = 't3qp-inapp-prefs-v3';
 
   if (window.__T3QP_HUD__ && window.__T3QP_HUD__.version === VERSION && document.getElementById(HOST_ID)) {
     return 'already-mounted';
@@ -32,30 +29,43 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   if (window.__T3QP_HUD__ && typeof window.__T3QP_HUD__.destroy === 'function') {
     try { window.__T3QP_HUD__.destroy(); } catch {}
   }
+  // Clean up any leftover top-band style from older 1.3.0 builds
+  const oldBand = document.getElementById(BAND_STYLE_ID);
+  if (oldBand) oldBand.remove();
 
   const DEFAULT_PREFS = {
-    dockMode: 'header-slot', // 'header-slot' | 'top-band' | 'float'
-    floatRight: 156,
+    capsuleRight: 156,
+    capsuleTop: 5,
+    boardRight: null,        // null = auto-align under capsule
+    boardTop: null,
     capsuleScale: 100,       // 80..135 (%)
-    boardWidth: 448,         // 360..680 (px)
+    boardWidth: 460,         // 380..680 (px)
     boardMaxHeight: 620,     // 420..860 (px)
     customBg: '',            // '' = follow host theme; or '#rrggbb'
     bgOpacity: 97            // 65..100 (%)
   };
 
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
   function loadPrefs() {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
+        const p = JSON.parse(raw);
         return {
-          dockMode: ['header-slot', 'top-band', 'float'].includes(parsed.dockMode) ? parsed.dockMode : DEFAULT_PREFS.dockMode,
-          floatRight: clampNum(parsed.floatRight, 12, 1200, DEFAULT_PREFS.floatRight),
-          capsuleScale: clampNum(parsed.capsuleScale, 80, 135, DEFAULT_PREFS.capsuleScale),
-          boardWidth: clampNum(parsed.boardWidth, 360, 680, DEFAULT_PREFS.boardWidth),
-          boardMaxHeight: clampNum(parsed.boardMaxHeight, 420, 860, DEFAULT_PREFS.boardMaxHeight),
-          customBg: typeof parsed.customBg === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.customBg) ? parsed.customBg : '',
-          bgOpacity: clampNum(parsed.bgOpacity, 65, 100, DEFAULT_PREFS.bgOpacity)
+          capsuleRight: clampNum(p.capsuleRight, 8, 2400, DEFAULT_PREFS.capsuleRight),
+          capsuleTop: clampNum(p.capsuleTop, 2, 1200, DEFAULT_PREFS.capsuleTop),
+          boardRight: p.boardRight === null || p.boardRight === undefined ? null : clampNum(p.boardRight, 8, 2400, 16),
+          boardTop: p.boardTop === null || p.boardTop === undefined ? null : clampNum(p.boardTop, 8, 1200, 44),
+          capsuleScale: clampNum(p.capsuleScale, 80, 135, DEFAULT_PREFS.capsuleScale),
+          boardWidth: clampNum(p.boardWidth, 380, 680, DEFAULT_PREFS.boardWidth),
+          boardMaxHeight: clampNum(p.boardMaxHeight, 420, 860, DEFAULT_PREFS.boardMaxHeight),
+          customBg: typeof p.customBg === 'string' && /^#[0-9a-f]{6}$/i.test(p.customBg) ? p.customBg : '',
+          bgOpacity: clampNum(p.bgOpacity, 65, 100, DEFAULT_PREFS.bgOpacity)
         };
       }
     } catch {}
@@ -64,12 +74,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
   function savePrefs(prefs) {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
-  }
-
-  function clampNum(v, min, max, fallback) {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return fallback;
-    return Math.max(min, Math.min(max, Math.round(n)));
   }
 
   function esc(str) {
@@ -210,46 +214,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     );
   }
 
-  // Locate T3 Code's top header flex bar without touching React's child DOM tree
-  function findHostHeaderBar() {
-    const candidates = document.querySelectorAll('header, [role="banner"], [class*="titlebar"], [class*="header"], [class*="topbar"]');
-    let best = null;
-    let bestScore = -1;
-
-    const scoreEl = (el) => {
-      if (!el || el.id === HOST_ID || el.closest('#' + HOST_ID)) return -1;
-      const rect = el.getBoundingClientRect();
-      if (rect.top < -4 || rect.top > 18) return -1;
-      if (rect.height < 28 || rect.height > 64) return -1;
-      if (rect.width < Math.min(360, window.innerWidth * 0.45)) return -1;
-      const st = getComputedStyle(el);
-      if (st.display !== 'flex' && st.display !== 'grid') return -1;
-      if (st.visibility === 'hidden' || st.opacity === '0') return -1;
-      let sc = rect.width;
-      if (rect.right >= window.innerWidth - 20) sc += 500;
-      if (el.tagName === 'HEADER') sc += 300;
-      if (el.children.length >= 2) sc += 200;
-      return sc;
-    };
-
-    candidates.forEach((el) => {
-      const sc = scoreEl(el);
-      if (sc > bestScore) { bestScore = sc; best = el; }
-    });
-
-    if (!best) {
-      // Fallback scan of shallow top-of-viewport flex bars
-      const allDivs = document.querySelectorAll('body > div div');
-      for (let i = 0; i < Math.min(allDivs.length, 160); i += 1) {
-        const sc = scoreEl(allDivs[i]);
-        if (sc > bestScore) { bestScore = sc; best = allDivs[i]; }
-      }
-    }
-    return best;
-  }
-
   const BG_PRESETS = [
-    { label: '默认', hex: '' },
+    { label: '跟随宿主默认', hex: '' },
     { label: '薄荷浅绿', hex: '#edfbf3' },
     { label: '纯净白', hex: '#ffffff' },
     { label: '冰蓝浅', hex: '#eef6ff' },
@@ -266,13 +232,10 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     if (existing) existing.remove();
 
     let prefs = loadPrefs();
-    let reservedHeaderEl = null;
-    let reservedOrigPadRight = '';
-    let bandStyleEl = null;
 
     const host = document.createElement('div');
     host.id = HOST_ID;
-    host.style.cssText = 'position:fixed;top:4px;right:156px;z-index:2147483000;-webkit-app-region:no-drag;pointer-events:auto;';
+    host.style.cssText = 'position:fixed;z-index:2147483000;-webkit-app-region:no-drag;pointer-events:auto;';
     document.body.appendChild(host);
 
     const shadow = host.attachShadow({ mode: 'open' });
@@ -284,8 +247,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           --bg-board: #181818;
           --bg-card: #1f1f22;
           --bg-subtle: #27272b;
-          --bg-pill: rgba(24, 24, 27, 0.72);
-          --bg-band: #141416;
+          --bg-pill: rgba(24, 24, 27, 0.78);
           --bg-hover: rgba(255, 255, 255, 0.08);
           --fg: #ececef;
           --fg-sec: rgba(255, 255, 255, 0.7);
@@ -319,16 +281,15 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
           --shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
           --cap-scale: 1;
-          --board-w: 448px;
+          --board-w: 460px;
           --board-mh: 620px;
           color: var(--fg);
         }
         :host([data-theme="light"]) {
           --bg-board: #edfbf3;
-          --bg-card: #f7fefa;
+          --bg-card: #f8fefa;
           --bg-subtle: #e5f6ec;
-          --bg-pill: rgba(247, 254, 250, 0.85);
-          --bg-band: #e2f6ea;
+          --bg-pill: rgba(247, 254, 250, 0.86);
           --bg-hover: rgba(24, 168, 120, 0.11);
           --fg: #18181b;
           --fg-sec: #4b5563;
@@ -362,27 +323,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         * { box-sizing: border-box; }
         .wrap { display: inline-flex; align-items: center; -webkit-app-region: no-drag; user-select: none; }
 
-        /* Dedicated Top Band mode (full-width reserved header strip) */
-        :host([data-dock="top-band"]) .wrap {
-          width: 100%;
-          height: 100%;
-          padding: 0 14px;
-          background: var(--bg-band);
-          border-bottom: 1px solid var(--border);
-          justify-content: space-between;
-          backdrop-filter: blur(12px);
-        }
-        .band-label {
-          display: none;
-          align-items: center;
-          gap: 7px;
-          font-size: 11.5px;
-          font-weight: 600;
-          color: var(--fg-sec);
-        }
-        :host([data-dock="top-band"]) .band-label { display: inline-flex; }
-
-        /* ACV Topbar Ring Capsule */
+        /* Movable ACV Topbar Ring Capsule */
         .capsule {
           display: inline-flex;
           align-items: center;
@@ -396,7 +337,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           backdrop-filter: blur(10px);
           font-variant-numeric: tabular-nums;
           transform: scale(var(--cap-scale));
-          transform-origin: right center;
+          transform-origin: right top;
           transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         .capsule:hover {
@@ -404,22 +345,18 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           border-color: var(--border-strong);
         }
         .drag {
-          width: 12px;
+          width: 14px;
           height: 22px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           color: var(--fg-muted);
-          opacity: 0.5;
-          font-size: 10px;
-          cursor: grab;
+          opacity: 0.65;
+          font-size: 11px;
+          cursor: move;
+          flex-shrink: 0;
         }
-        :host([data-dock="top-band"]) .drag,
-        :host([data-dock="header-slot"]) .drag {
-          display: none;
-        }
-        .capsule:hover .drag { opacity: 0.95; }
-        .drag:active { cursor: grabbing; }
+        .capsule:hover .drag { opacity: 1; }
         .trigger {
           display: inline-flex;
           align-items: center;
@@ -430,6 +367,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           font: inherit;
           padding: 0;
           cursor: pointer;
+          white-space: nowrap;
         }
         .top-ring, .mini-ring { transform: rotate(-90deg); flex-shrink: 0; }
         .ring-tr { fill: none; stroke: var(--track); stroke-width: 2.4; }
@@ -445,56 +383,72 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           align-items: flex-start;
           line-height: 1.12;
           font-size: 11px;
+          white-space: nowrap;
         }
         .dual-lines strong { font-size: 11.5px; font-weight: 700; color: var(--fg); }
         .dual-lines span { font-size: 10.5px; color: var(--fg-sec); }
 
-        /* ACV Quota Board Drawer (Resizable & Custom Background) */
+        /* Movable & Resizable ACV Quota Board */
         .board {
           position: fixed;
-          top: 42px;
-          right: 14px;
           width: min(var(--board-w), calc(100vw - 24px));
-          max-height: min(var(--board-mh), calc(100vh - 56px));
-          overflow: auto;
+          max-height: min(var(--board-mh), calc(100vh - 28px));
+          display: none;
+          flex-direction: column;
           border-radius: 14px;
           background: var(--bg-board);
           color: var(--fg);
           border: 1px solid var(--border-strong);
           box-shadow: var(--shadow);
           backdrop-filter: blur(18px);
-          display: none;
           font-size: 12.5px;
           line-height: 1.45;
           font-variant-numeric: tabular-nums;
+          overflow: hidden;
           -webkit-app-region: no-drag;
         }
-        .board.open { display: block; animation: qbIn 0.16s ease-out; }
+        .board.open { display: flex; animation: qbIn 0.16s ease-out; }
         @keyframes qbIn {
           from { opacity: 0; transform: translateY(-6px) scale(0.985); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
+
+        /* Single-line crisp header (draggable to move board) */
         .qb-head {
-          position: sticky;
-          top: 0;
-          z-index: 3;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          padding: 12px 15px;
+          padding: 11px 14px;
           background: var(--bg-board);
           border-bottom: 1px solid var(--border);
+          flex-shrink: 0;
+          cursor: move;
         }
-        .qb-head-l { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-        .qb-title { font-size: 14px; font-weight: 700; }
+        .qb-head-l {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+          flex: 1 1 auto;
+          overflow: hidden;
+        }
+        .qb-title {
+          font-size: 13.5px;
+          font-weight: 700;
+          white-space: nowrap;
+        }
         .plan-pill {
           font-size: 11px;
           font-weight: 600;
-          padding: 2px 9px;
+          padding: 2px 8px;
           border-radius: 999px;
           background: var(--bg-card);
           border: 1px solid var(--border-strong);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 118px;
         }
         .demo-pill {
           font-size: 10.5px;
@@ -504,10 +458,21 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           background: var(--c-warn-soft);
           color: var(--c-warn-text);
           border: 1px solid var(--c-warn-border);
+          white-space: nowrap;
+          flex-shrink: 0;
         }
-        .qb-head-r { display: flex; align-items: center; gap: 5px; }
+        .qb-head-r {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          flex-shrink: 0;
+        }
         .btn {
-          height: 26px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 4px;
+          height: 27px;
           padding: 0 9px;
           border-radius: 8px;
           border: 1px solid var(--border);
@@ -515,16 +480,50 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           color: var(--fg);
           font: inherit;
           font-size: 11.5px;
+          line-height: 1;
+          white-space: nowrap;
+          flex-shrink: 0;
           cursor: pointer;
         }
         .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
         .btn.active { border-color: var(--c-safe); color: var(--c-safe-text); background: var(--c-safe-soft); }
         .btn.primary { background: var(--c-safe); border-color: var(--c-safe); color: #fff; font-weight: 600; }
-        .btn.close { border-color: transparent; background: transparent; padding: 0 7px; }
+        .btn.close { border-color: transparent; background: transparent; width: 26px; padding: 0; }
 
-        .qb-body { padding: 13px 15px 18px; display: flex; flex-direction: column; gap: 11px; position: relative; }
+        .qb-scroll {
+          flex: 1 1 auto;
+          overflow: auto;
+          padding: 13px 14px 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 11px;
+        }
 
-        /* Appearance / Dock Customizer Drawer inside Board */
+        /* Clean footer bar holding dedicated resize handle (never overlaps buttons) */
+        .qb-resize-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 4px 10px;
+          border-top: 1px solid var(--border);
+          background: var(--bg-board);
+          font-size: 10.5px;
+          color: var(--fg-muted);
+          flex-shrink: 0;
+        }
+        .resize-grip {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          cursor: nwse-resize;
+          padding: 2px 5px;
+          border-radius: 5px;
+          color: var(--fg-sec);
+          white-space: nowrap;
+        }
+        .resize-grip:hover { background: var(--bg-hover); color: var(--fg); }
+
+        /* Appearance Panel */
         .appear-card {
           background: var(--bg-card);
           border: 1px solid var(--border-strong);
@@ -534,28 +533,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           flex-direction: column;
           gap: 10px;
         }
-        .ap-title { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        .ap-title { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .ap-row { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--fg-sec); }
-        .ap-row-head { display: flex; justify-content: space-between; align-items: center; }
-        .ap-row input[type="range"] { width: 100%; accent-color: var(--c-safe); cursor: pointer; }
-        .dock-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-        .dock-btn {
-          padding: 5px 6px;
-          border-radius: 8px;
-          border: 1px solid var(--border);
-          background: var(--bg-subtle);
-          color: var(--fg-sec);
-          font: inherit;
-          font-size: 11px;
-          font-weight: 600;
-          cursor: pointer;
-        }
-        .dock-btn.active {
-          background: var(--c-safe-soft);
-          border-color: var(--c-safe-border);
-          color: var(--c-safe-text);
-        }
-        .swatches { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .ap-row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .ap-row input[type="range"] { width: 100%; accent-color: var(--c-safe); cursor: pointer; margin: 0; }
+        .swatches { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
         .swatch {
           width: 22px;
           height: 22px;
@@ -563,14 +545,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           border: 1.5px solid var(--border-strong);
           cursor: pointer;
           padding: 0;
-          position: relative;
         }
         .swatch.active { outline: 2px solid var(--c-safe); outline-offset: 1px; }
-        .swatch-auto {
-          background: linear-gradient(135deg, #edfbf3 50%, #181818 50%);
-        }
+        .swatch-auto { background: linear-gradient(135deg, #edfbf3 50%, #181818 50%); }
         .color-pick {
-          width: 26px;
+          width: 28px;
           height: 22px;
           border: 1px solid var(--border-strong);
           border-radius: 6px;
@@ -579,24 +558,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           cursor: pointer;
         }
 
-        /* Bottom-left resize grip */
-        .resize-grip {
-          position: sticky;
-          bottom: 4px;
-          left: 4px;
-          width: 18px;
-          height: 18px;
-          margin-top: -8px;
-          cursor: nesw-resize;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          color: var(--fg-muted);
-          opacity: 0.6;
-          font-size: 12px;
-        }
-        .resize-grip:hover { opacity: 1; color: var(--fg); }
-
+        /* 3 Meta cards: clean 2-line values so countdown never clips */
         .meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
         .meta-card {
           background: var(--bg-card);
@@ -606,9 +568,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           display: flex;
           flex-direction: column;
           gap: 2px;
+          min-width: 0;
         }
-        .meta-lbl { font-size: 10.5px; color: var(--fg-muted); }
-        .meta-val { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .meta-lbl { font-size: 10.5px; color: var(--fg-muted); white-space: nowrap; }
+        .meta-val { font-size: 11.5px; font-weight: 700; line-height: 1.25; }
+        .meta-sub { font-size: 10.5px; color: var(--fg-sec); line-height: 1.2; }
 
         .auth-box {
           padding: 10px 12px;
@@ -629,7 +593,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         .pool-kicker { font-size: 11px; color: var(--fg-muted); }
         .pool-model { font-size: 17px; font-weight: 800; margin-top: 1px; }
         .pool-name { font-size: 12px; color: var(--fg-sec); }
-        .pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+        .pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
 
         .h-pill {
           display: inline-flex;
@@ -655,9 +619,9 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         }
 
         .win-blk { margin-top: 13px; }
-        .win-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
-        .win-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-        .win-val { font-weight: 700; font-size: 12px; }
+        .win-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+        .win-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+        .win-val { font-weight: 700; font-size: 12px; white-space: nowrap; }
 
         .seg-bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; height: 10px; }
         .seg-cell { border-radius: 3px; background: var(--track); overflow: hidden; position: relative; }
@@ -760,9 +724,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       </style>
 
       <div class="wrap">
-        <span class="band-label" id="band-label">◔ T3 Code 模型额度专属栏</span>
         <div class="capsule" id="capsule">
-          <span class="drag" id="drag" title="按住左右拖动调整位置">⋮⋮</span>
+          <span class="drag" id="drag" title="按住自由拖动移动位置">⋮⋮</span>
           <button class="trigger" id="trigger" type="button" title="点击展开模型额度看板 (5H / 7D)">
             <svg class="top-ring" viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
               <circle class="ring-tr" cx="11" cy="11" r="8.5"/>
@@ -779,7 +742,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     \`;
 
     const board = shadow.getElementById('board');
-    const capsule = shadow.getElementById('capsule');
     const trigger = shadow.getElementById('trigger');
     const drag = shadow.getElementById('drag');
     const topRingFg = shadow.getElementById('top-ring-fg');
@@ -787,24 +749,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     let currentPayload = null;
     let showAppearPanel = false;
 
-    function clearReservedSpace() {
-      if (reservedHeaderEl) {
-        try { reservedHeaderEl.style.paddingRight = reservedOrigPadRight; } catch {}
-        reservedHeaderEl = null;
-        reservedOrigPadRight = '';
-      }
-      if (bandStyleEl) {
-        bandStyleEl.remove();
-        bandStyleEl = null;
-      }
-    }
-
     function applyAppearanceTokens() {
       const hostDark = detectHostDark();
       const rgb = hexToRgb(prefs.customBg);
       const alpha = (prefs.bgOpacity / 100).toFixed(2);
 
-      // Sizing CSS vars
       host.style.setProperty('--cap-scale', String(prefs.capsuleScale / 100));
       host.style.setProperty('--board-w', prefs.boardWidth + 'px');
       host.style.setProperty('--board-mh', prefs.boardMaxHeight + 'px');
@@ -813,99 +762,59 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         const isLightBg = rgbLum(rgb.r, rgb.g, rgb.b) >= 145;
         host.setAttribute('data-theme', isLightBg ? 'light' : 'dark');
         host.style.setProperty('--bg-board', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')');
-        host.style.setProperty('--bg-band', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')');
         host.style.setProperty('--bg-pill', 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + Math.min(0.95, prefs.bgOpacity / 100).toFixed(2) + ')');
         host.style.setProperty('--bg-card', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? 10 : 12));
         host.style.setProperty('--bg-subtle', shiftRgb(rgb.r, rgb.g, rgb.b, isLightBg ? -10 : 22));
       } else {
         host.setAttribute('data-theme', hostDark ? 'dark' : 'light');
         host.style.removeProperty('--bg-board');
-        host.style.removeProperty('--bg-band');
         host.style.removeProperty('--bg-pill');
         host.style.removeProperty('--bg-card');
         host.style.removeProperty('--bg-subtle');
       }
     }
 
-    function applyDockLayout() {
-      clearReservedSpace();
-      host.setAttribute('data-dock', prefs.dockMode);
+    function applyPositions() {
+      const maxCapR = Math.max(12, window.innerWidth - 130);
+      const maxCapT = Math.max(12, window.innerHeight - 44);
+      const capR = clampNum(prefs.capsuleRight, 8, maxCapR, 156);
+      const capT = clampNum(prefs.capsuleTop, 2, maxCapT, 5);
+      host.style.right = capR + 'px';
+      host.style.top = capT + 'px';
 
-      const scale = prefs.capsuleScale / 100;
-      const capW = Math.round((capsule.offsetWidth || 96) * scale);
-      const capH = Math.round(30 * scale);
-
-      if (prefs.dockMode === 'top-band') {
-        const bandH = Math.max(36, capH + 8);
-        host.style.top = '0px';
-        host.style.left = '0px';
-        host.style.right = '0px';
-        host.style.height = bandH + 'px';
-        board.style.top = bandH + 6 + 'px';
-
-        // Reserve dedicated top strip above the app root cleanly
-        bandStyleEl = document.createElement('style');
-        bandStyleEl.id = BAND_STYLE_ID;
-        bandStyleEl.textContent =
-          'html { box-sizing: border-box !important; } ' +
-          'body { padding-top: ' + bandH + 'px !important; box-sizing: border-box !important; } ' +
-          '#root, #app, main { max-height: calc(100vh - ' + bandH + 'px); }';
-        document.head.appendChild(bandStyleEl);
-        return;
-      }
-
-      host.style.left = 'auto';
-      host.style.height = 'auto';
-
-      if (prefs.dockMode === 'header-slot') {
-        const headerEl = findHostHeaderBar();
-        if (headerEl) {
-          const rect = headerEl.getBoundingClientRect();
-          const st = getComputedStyle(headerEl);
-          const origPad = parseFloat(st.paddingRight) || 0;
-          const reserveW = capW + 16;
-
-          reservedHeaderEl = headerEl;
-          reservedOrigPadRight = headerEl.style.paddingRight;
-          headerEl.style.paddingRight = Math.round(origPad + reserveW) + 'px';
-
-          const topPos = Math.max(2, Math.round(rect.top + (rect.height - capH) / 2));
-          // Sit cleanly inside the newly reserved slot just left of original paddingRight (e.g. window buttons)
-          const rightPos = Math.max(10, Math.round(window.innerWidth - rect.right + origPad + 8));
-          host.style.top = topPos + 'px';
-          host.style.right = rightPos + 'px';
-          board.style.top = Math.round(rect.bottom + 6) + 'px';
-          return;
-        }
-      }
-
-      // Fallback / 'float' mode
-      host.style.top = '5px';
-      host.style.right = prefs.floatRight + 'px';
-      board.style.top = '42px';
+      const bW = Math.min(prefs.boardWidth, window.innerWidth - 24);
+      const maxBR = Math.max(12, window.innerWidth - bW - 12);
+      const maxBT = Math.max(12, window.innerHeight - 160);
+      const bR = prefs.boardRight !== null ? clampNum(prefs.boardRight, 12, maxBR, 16) : clampNum(capR, 12, maxBR, 16);
+      const bT = prefs.boardTop !== null ? clampNum(prefs.boardTop, 8, maxBT, 44) : clampNum(capT + Math.round(34 * (prefs.capsuleScale / 100)) + 4, 8, maxBT, 44);
+      board.style.right = bR + 'px';
+      board.style.top = bT + 'px';
     }
 
-    function syncAllLayout() {
-      applyAppearanceTokens();
-      applyDockLayout();
-    }
+    applyAppearanceTokens();
+    applyPositions();
 
-    syncAllLayout();
     const themeObs = new MutationObserver(() => applyAppearanceTokens());
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
 
-    const onWinResize = () => applyDockLayout();
+    const onWinResize = () => applyPositions();
     window.addEventListener('resize', onWinResize);
 
-    // Drag to reposition in float mode
+    // Free 2D drag for the capsule via ⋮⋮ handle
     drag.addEventListener('pointerdown', (e) => {
-      if (prefs.dockMode !== 'float') return;
       e.preventDefault();
+      e.stopPropagation();
       const startX = e.clientX;
-      const startRight = prefs.floatRight;
+      const startY = e.clientY;
+      const startR = prefs.capsuleRight;
+      const startT = prefs.capsuleTop;
       const onMove = (ev) => {
-        prefs.floatRight = clampNum(startRight - (ev.clientX - startX), 12, window.innerWidth - 160, 156);
-        host.style.right = prefs.floatRight + 'px';
+        prefs.capsuleRight = clampNum(startR - (ev.clientX - startX), 8, Math.max(12, window.innerWidth - 130), startR);
+        prefs.capsuleTop = clampNum(startT + (ev.clientY - startY), 2, Math.max(12, window.innerHeight - 44), startT);
+        // Re-align board under capsule when user moves the capsule
+        prefs.boardRight = null;
+        prefs.boardTop = null;
+        applyPositions();
       };
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
@@ -919,6 +828,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
       board.classList.toggle('open');
+      if (board.classList.contains('open')) applyPositions();
     });
 
     const onOutsideClick = (e) => {
@@ -926,38 +836,72 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     };
     document.addEventListener('click', onOutsideClick);
 
-    function wireBoardResizeGrip() {
+    function wireBoardDragAndResize() {
+      // Drag board by its header
+      const head = board.querySelector('.qb-head');
+      if (head) {
+        head.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const curR = parseFloat(board.style.right) || 16;
+          const curT = parseFloat(board.style.top) || 44;
+          const onMove = (ev) => {
+            const bW = Math.min(prefs.boardWidth, window.innerWidth - 24);
+            prefs.boardRight = clampNum(curR - (ev.clientX - startX), 12, Math.max(12, window.innerWidth - bW - 12), curR);
+            prefs.boardTop = clampNum(curT + (ev.clientY - startY), 8, Math.max(12, window.innerHeight - 120), curT);
+            applyPositions();
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            savePrefs(prefs);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
+      }
+
+      // Dedicated bottom-right resize grip inside footer bar
       const grip = board.querySelector('#resize-grip');
-      if (!grip) return;
-      grip.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const startW = prefs.boardWidth;
-        const startH = prefs.boardMaxHeight;
-        const onMove = (ev) => {
-          // Board is anchored on the right -> dragging left expands width
-          prefs.boardWidth = clampNum(startW + (startX - ev.clientX), 360, 680, startW);
-          prefs.boardMaxHeight = clampNum(startH + (ev.clientY - startY), 420, 860, startH);
-          applyAppearanceTokens();
-          const wLbl = board.querySelector('#lbl-bw');
-          const hLbl = board.querySelector('#lbl-bh');
-          const wIn = board.querySelector('#in-bw');
-          const hIn = board.querySelector('#in-bh');
-          if (wLbl) wLbl.textContent = prefs.boardWidth + 'px';
-          if (hLbl) hLbl.textContent = prefs.boardMaxHeight + 'px';
-          if (wIn) wIn.value = String(prefs.boardWidth);
-          if (hIn) hIn.value = String(prefs.boardMaxHeight);
-        };
-        const onUp = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          savePrefs(prefs);
-        };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      });
+      if (grip) {
+        grip.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const startW = prefs.boardWidth;
+          const startH = prefs.boardMaxHeight;
+          const startR = parseFloat(board.style.right) || 16;
+          const onMove = (ev) => {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            const nextW = clampNum(startW + dx, 380, 680, startW);
+            const appliedDx = nextW - startW;
+            prefs.boardWidth = nextW;
+            prefs.boardRight = clampNum(startR - appliedDx, 12, Math.max(12, window.innerWidth - nextW - 12), startR);
+            prefs.boardMaxHeight = clampNum(startH + dy, 420, 860, startH);
+            applyAppearanceTokens();
+            applyPositions();
+            const wLbl = board.querySelector('#lbl-bw');
+            const hLbl = board.querySelector('#lbl-bh');
+            const wIn = board.querySelector('#in-bw');
+            const hIn = board.querySelector('#in-bh');
+            if (wLbl) wLbl.textContent = prefs.boardWidth + 'px';
+            if (hLbl) hLbl.textContent = prefs.boardMaxHeight + 'px';
+            if (wIn) wIn.value = String(prefs.boardWidth);
+            if (hIn) hIn.value = String(prefs.boardMaxHeight);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            savePrefs(prefs);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
+      }
     }
 
     function render(data) {
@@ -970,11 +914,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
       const t5 = shadow.getElementById('t5');
       const t7 = shadow.getElementById('t7');
-      const bandLbl = shadow.getElementById('band-label');
-      if (bandLbl) {
-        bandLbl.textContent = '◔ ' + (quota.planName || 'T3 Code') + ' · ' + activeModelName;
-      }
-
       if (primary) {
         const p5 = primary.fiveHour?.remainingPct;
         const p7 = primary.weekly?.remainingPct;
@@ -991,13 +930,13 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         topRingFg.setAttribute('stroke-dashoffset', TOP_RING_C.toFixed(2));
       }
 
+      const updatedIso = quota.updatedAt || data?.collectedAt;
+      const updatedStr = fmtDateTime(updatedIso);
       const nextRefMs = data?.server?.nextQuotaRefreshAt ? Date.parse(data.server.nextQuotaRefreshAt) : null;
-      const nextRefText = nextRefMs
-        ? fmtDateTime(new Date(nextRefMs).toISOString()).slice(6) + ' (' + fmtCountdownZh(Math.max(0, nextRefMs - Date.now())) + ')'
-        : '--';
-      const resetText = primary?.fiveHour?.resetAt
-        ? fmtShortReset(primary.fiveHour.resetAt) + ' (' + fmtCountdownZh(primary.fiveHour.msUntilReset) + ')'
-        : '--';
+      const nextRefClock = nextRefMs ? fmtDateTime(new Date(nextRefMs).toISOString()).slice(6) : '--';
+      const nextRefRemain = nextRefMs ? fmtCountdownZh(Math.max(0, nextRefMs - Date.now())) + '后' : '';
+      const resetClock = primary?.fiveHour?.resetAt ? fmtShortReset(primary.fiveHour.resetAt) : '--';
+      const resetRemain = primary?.fiveHour?.resetAt ? fmtCountdownZh(primary.fiveHour.msUntilReset) + '后' : '';
 
       const swatchesHtml = BG_PRESETS.map(
         (sw) =>
@@ -1017,22 +956,14 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         ? \`
           <div class="appear-card">
             <div class="ap-title">
-              <span>外观、尺寸与顶部留位设置</span>
+              <span>外观与尺寸设置</span>
               <button type="button" class="btn" data-act="reset-prefs">恢复默认</button>
-            </div>
-            <div class="ap-row">
-              <span>顶部显示位置（单独留空位不遮挡按钮）</span>
-              <div class="dock-group">
-                <button type="button" class="dock-btn \${prefs.dockMode === 'header-slot' ? 'active' : ''}" data-dock-set="header-slot">顶栏专属空槽</button>
-                <button type="button" class="dock-btn \${prefs.dockMode === 'top-band' ? 'active' : ''}" data-dock-set="top-band">顶部独立空带</button>
-                <button type="button" class="dock-btn \${prefs.dockMode === 'float' ? 'active' : ''}" data-dock-set="float">自由悬浮拖动</button>
-              </div>
             </div>
             <div class="ap-row">
               <div class="ap-row-head"><span>背景颜色（自动适配文字对比度）</span><span>\${prefs.customBg || '跟随宿主'}</span></div>
               <div class="swatches">
                 \${swatchesHtml}
-                <input type="color" class="color-pick" id="in-bg-color" value="\${prefs.customBg || (detectHostDark() ? '#181818' : '#edfbf3')}" title="自定义任意背景色"/>
+                <input type="color" class="color-pick" id="in-bg-color" value="\${prefs.customBg || (detectHostDark() ? '#181818' : '#edfbf3')}" title="自选任意背景色"/>
               </div>
             </div>
             <div class="ap-row">
@@ -1040,12 +971,12 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
               <input type="range" id="in-op" min="65" max="100" step="1" value="\${prefs.bgOpacity}"/>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>顶栏框缩放大小</span><span id="lbl-cs">\${prefs.capsuleScale}%</span></div>
+              <div class="ap-row-head"><span>顶部胶囊缩放</span><span id="lbl-cs">\${prefs.capsuleScale}%</span></div>
               <input type="range" id="in-cs" min="80" max="135" step="5" value="\${prefs.capsuleScale}"/>
             </div>
             <div class="ap-row">
-              <div class="ap-row-head"><span>看板宽度（也可拖左下角缩放）</span><span id="lbl-bw">\${prefs.boardWidth}px</span></div>
-              <input type="range" id="in-bw" min="360" max="680" step="8" value="\${prefs.boardWidth}"/>
+              <div class="ap-row-head"><span>看板宽度</span><span id="lbl-bw">\${prefs.boardWidth}px</span></div>
+              <input type="range" id="in-bw" min="380" max="680" step="10" value="\${prefs.boardWidth}"/>
             </div>
             <div class="ap-row">
               <div class="ap-row-head"><span>看板最大高度</span><span id="lbl-bh">\${prefs.boardMaxHeight}px</span></div>
@@ -1171,34 +1102,48 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           : '';
 
       board.innerHTML = \`
-        <div class="qb-head">
+        <div class="qb-head" title="按住标题栏可自由拖动看板">
           <div class="qb-head-l">
             <span>◔</span>
             <span class="qb-title">模型额度看板</span>
             <span class="plan-pill">\${esc(quota.planName || (quota.status === 'auth_required' ? 'agy 未登录' : 'T3 Code'))}</span>
-            \${quota.isDemo ? '<span class="demo-pill">演示预览</span>' : ''}
+            \${quota.isDemo ? '<span class="demo-pill">演示</span>' : ''}
           </div>
           <div class="qb-head-r">
-            <button type="button" class="btn \${showAppearPanel ? 'active' : ''}" data-act="toggle-appear" title="自定义大小、背景色与顶部留位">⚙ 外观</button>
+            <button type="button" class="btn \${showAppearPanel ? 'active' : ''}" data-act="toggle-appear">⚙ 外观</button>
             <button type="button" class="btn" data-act="refresh">↻ 刷新</button>
             <button type="button" class="btn close" data-act="close" aria-label="关闭">✕</button>
           </div>
         </div>
-        <div class="qb-body">
+        <div class="qb-scroll">
           \${appearHtml}
           <div class="meta-grid">
-            <div class="meta-card"><span class="meta-lbl">数据更新时间</span><strong class="meta-val">\${fmtDateTime(quota.updatedAt || data?.collectedAt)}</strong></div>
-            <div class="meta-card"><span class="meta-lbl">下次自动刷新</span><strong class="meta-val">\${esc(nextRefText)}</strong></div>
-            <div class="meta-card"><span class="meta-lbl">当前额度重置</span><strong class="meta-val">\${esc(resetText)}</strong></div>
+            <div class="meta-card">
+              <span class="meta-lbl">数据更新时间</span>
+              <strong class="meta-val">\${esc(updatedStr.slice(0, 5))}</strong>
+              <span class="meta-sub">\${esc(updatedStr.slice(6) || '--')}</span>
+            </div>
+            <div class="meta-card">
+              <span class="meta-lbl">下次自动刷新</span>
+              <strong class="meta-val">\${esc(nextRefClock)}</strong>
+              <span class="meta-sub">\${esc(nextRefRemain || '--')}</span>
+            </div>
+            <div class="meta-card">
+              <span class="meta-lbl">当前额度重置</span>
+              <strong class="meta-val">\${esc(resetClock)}</strong>
+              <span class="meta-sub">\${esc(resetRemain || '--')}</span>
+            </div>
           </div>
           \${authHtml}
           \${primaryHtml}
           \${othersHtml}
-          <div class="resize-grip" id="resize-grip" title="按住拖动自由调整看板大小">↙</div>
+        </div>
+        <div class="qb-resize-bar">
+          <span>拖动顶部 ⋮⋮ 或标题栏可自由移动</span>
+          <span class="resize-grip" id="resize-grip" title="按住拖动缩放看板大小">缩放 ↘</span>
         </div>
       \`;
 
-      // Wire action buttons
       board.querySelectorAll('[data-act]').forEach((b) => {
         b.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1210,7 +1155,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           } else if (act === 'reset-prefs') {
             prefs = { ...DEFAULT_PREFS };
             savePrefs(prefs);
-            syncAllLayout();
+            applyAppearanceTokens();
+            applyPositions();
             render(currentPayload);
           } else if (act === 'copy-login') {
             navigator.clipboard?.writeText('agy login').catch(() => {});
@@ -1224,18 +1170,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         });
       });
 
-      // Wire dock selector
-      board.querySelectorAll('[data-dock-set]').forEach((b) => {
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          prefs.dockMode = b.dataset.dockSet;
-          savePrefs(prefs);
-          syncAllLayout();
-          render(currentPayload);
-        });
-      });
-
-      // Wire swatches & color picker
       board.querySelectorAll('[data-bg-hex]').forEach((b) => {
         b.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1245,6 +1179,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           render(currentPayload);
         });
       });
+
       const colorIn = board.querySelector('#in-bg-color');
       colorIn?.addEventListener('input', (e) => {
         prefs.customBg = e.target.value;
@@ -1252,8 +1187,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         applyAppearanceTokens();
       });
 
-      // Wire range sliders
-      const bindRange = (id, lblId, key, unit, relayout) => {
+      const bindRange = (id, lblId, key, unit, reposition) => {
         const el = board.querySelector(id);
         const lbl = board.querySelector(lblId);
         if (!el) return;
@@ -1261,17 +1195,17 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
           prefs[key] = Number(el.value);
           if (lbl) lbl.textContent = prefs[key] + unit;
           applyAppearanceTokens();
-          if (relayout) applyDockLayout();
+          if (reposition) applyPositions();
         });
         el.addEventListener('change', () => savePrefs(prefs));
       };
       bindRange('#in-op', '#lbl-op', 'bgOpacity', '%', false);
       bindRange('#in-cs', '#lbl-cs', 'capsuleScale', '%', true);
-      bindRange('#in-bw', '#lbl-bw', 'boardWidth', 'px', false);
+      bindRange('#in-bw', '#lbl-bw', 'boardWidth', 'px', true);
       bindRange('#in-bh', '#lbl-bh', 'boardMaxHeight', 'px', false);
 
-      wireBoardResizeGrip();
-      applyDockLayout();
+      wireBoardDragAndResize();
+      applyPositions();
     }
 
     const timer = setInterval(() => {
@@ -1286,7 +1220,6 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         themeObs.disconnect();
         window.removeEventListener('resize', onWinResize);
         document.removeEventListener('click', onOutsideClick);
-        clearReservedSpace();
         host.remove();
       }
     };

@@ -10,8 +10,8 @@ test('buildInAppHudScript generates syntactically valid JavaScript', () => {
   assert.ok(code.includes(HUD_PAYLOAD_VERSION));
   assert.ok(code.includes('-webkit-app-region:no-drag'));
   assert.ok(code.includes('__t3qpBridge'));
-  assert.ok(code.includes('header-slot'));
-  assert.ok(code.includes('top-band'));
+  assert.ok(code.includes('capsuleRight'));
+  assert.ok(code.includes('qb-resize-bar'));
   assert.ok(code.includes('resize-grip'));
   // Syntax check via Function constructor (does not execute)
   assert.doesNotThrow(() => new Function(code));
