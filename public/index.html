@@ -101,6 +101,13 @@
             <button type="button" class="tri-btn" data-lang-set="zh">中文</button>
           </div>
         </div>
+        <div class="field">
+          <span data-i18n="colorModeLabel">Color Rule (Green / Yellow / Red)</span>
+          <div class="bi-group" role="group" data-i18n-aria="colorModeLabel" aria-label="Color Rule">
+            <button type="button" class="tri-btn" data-color-mode-set="pace" data-i18n="colorModePace">Burn Pace</button>
+            <button type="button" class="tri-btn" data-color-mode-set="remaining" data-i18n="colorModeRemaining">Remaining (70% / 40%)</button>
+          </div>
+        </div>
         <label class="field">
           <span data-i18n="refreshIntervalLabel">Auto-refresh interval (seconds, minimum 120s to avoid rate limits)</span>
           <input id="input-refresh-sec" type="number" min="120" max="1800" step="30" value="300" />

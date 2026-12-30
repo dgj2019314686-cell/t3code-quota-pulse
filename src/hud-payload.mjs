@@ -1,4 +1,4 @@
-export const HUD_PAYLOAD_VERSION = '2a-acv-1.5.0';
+export const HUD_PAYLOAD_VERSION = '2a-acv-1.6.0';
 
 /**
  * Antigravity-Context-Viewer-styled Shadow DOM HUD injected into T3 Code Desktop via CDP.
@@ -33,6 +33,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
 
   const DEFAULT_PREFS = {
     lang: 'en',              // 'en' | 'zh' (default English)
+    colorMode: 'pace',       // 'pace' | 'remaining' (70-100 green / 40-69 yellow / 0-39 red)
     capsuleRight: 156,
     capsuleTop: 5,
     boardRight: null,        // null = auto-align under capsule
@@ -45,6 +46,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
   };
 
   let hasStoredLang = false;
+  let hasStoredColorMode = false;
 
   function clampNum(v, min, max, fallback) {
     const n = Number(v);
@@ -58,8 +60,10 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       if (raw) {
         const p = JSON.parse(raw);
         hasStoredLang = p.lang === 'en' || p.lang === 'zh';
+        hasStoredColorMode = p.colorMode === 'pace' || p.colorMode === 'remaining';
         return {
           lang: p.lang === 'zh' ? 'zh' : 'en',
+          colorMode: p.colorMode === 'remaining' ? 'remaining' : 'pace',
           capsuleRight: clampNum(p.capsuleRight, 8, 2400, DEFAULT_PREFS.capsuleRight),
           capsuleTop: clampNum(p.capsuleTop, 2, 1200, DEFAULT_PREFS.capsuleTop),
           boardRight: p.boardRight === null || p.boardRight === undefined ? null : clampNum(p.boardRight, 8, 2400, 16),
@@ -97,6 +101,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       appearTitle: 'Appearance & Sizing',
       resetBtn: 'Reset',
       langLabel: 'Language',
+      colorModeLabel: 'Color Rule',
+      colorModePace: 'Burn Pace',
+      colorModeRemaining: 'Remaining (70/40)',
+      colorModeRemainingHint: '70–100% Green · 40–69% Yellow · 0–39% Red',
+      colorModePaceHint: 'Based on burn speed vs. window time',
       bgColorLabel: 'Background Color (auto contrast)',
       followHost: 'Follow Host',
       customColorTitle: 'Pick any background color',
@@ -145,6 +154,11 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       appearTitle: '外观与尺寸设置',
       resetBtn: '恢复默认',
       langLabel: '界面语言',
+      colorModeLabel: '颜色分级规则',
+      colorModePace: '按使用速度',
+      colorModeRemaining: '按剩余额度 (70/40)',
+      colorModeRemainingHint: '70–100% 绿 · 40–69% 黄 · 0–39% 红',
+      colorModePaceHint: '按相对时间窗口消耗速度动态分级',
       bgColorLabel: '背景颜色（自动适配文字对比度）',
       followHost: '跟随宿主',
       customColorTitle: '自选任意背景色',
@@ -278,10 +292,16 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
 
-  function resolveHealth(win) {
+  function resolveHealth(win, colorMode) {
+    const pct = win?.remainingPct;
+    if (colorMode === 'remaining') {
+      if (pct === null || pct === undefined) return 'unknown';
+      if (pct >= 70) return 'safe';
+      if (pct >= 40) return 'warn';
+      return 'danger';
+    }
     const h = win?.healthLevel;
     if (h === 'safe' || h === 'warn' || h === 'danger') return h;
-    const pct = win?.remainingPct;
     if (pct === null || pct === undefined) return 'unknown';
     if (pct <= 15) return 'danger';
     if (pct <= 35) return 'warn';
@@ -896,6 +916,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
     let showAppearPanel = false;
     let lastServerLang = null;
     let langChangedAt = 0;
+    let lastServerColorMode = null;
+    let colorModeChangedAt = 0;
 
     function applyAppearanceTokens() {
       const hostDark = detectHostDark();
@@ -1076,6 +1098,23 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       if (currentPayload) render(currentPayload, false);
     }
 
+    function setColorMode(next) {
+      const normalized = next === 'remaining' ? 'remaining' : 'pace';
+      prefs.colorMode = normalized;
+      hasStoredColorMode = true;
+      lastServerColorMode = normalized;
+      colorModeChangedAt = Date.now();
+      savePrefs(prefs);
+      if (currentPayload) {
+        currentPayload = {
+          ...currentPayload,
+          settings: { ...(currentPayload.settings || {}), colorMode: normalized }
+        };
+      }
+      sendBridge({ type: 'setColorMode', colorMode: normalized });
+      if (currentPayload) render(currentPayload, false);
+    }
+
     function render(data, fromServer = true) {
       currentPayload = data;
       const srvLang = data?.settings?.language;
@@ -1091,8 +1130,22 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         }
         lastServerLang = srvLang;
       }
+      const srvColorMode = data?.settings?.colorMode;
+      if (
+        fromServer &&
+        (srvColorMode === 'pace' || srvColorMode === 'remaining') &&
+        srvColorMode !== lastServerColorMode &&
+        Date.now() - colorModeChangedAt > 2000
+      ) {
+        if (lastServerColorMode !== null || !hasStoredColorMode) {
+          prefs.colorMode = srvColorMode;
+          savePrefs(prefs);
+        }
+        lastServerColorMode = srvColorMode;
+      }
 
       const lang = prefs.lang === 'zh' ? 'zh' : 'en';
+      const colorMode = prefs.colorMode === 'remaining' ? 'remaining' : 'pace';
       const t = I18N[lang];
       drag.title = t.dragTitle;
       trigger.title = t.triggerTitle;
@@ -1108,7 +1161,7 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       if (primary) {
         const p5 = primary.fiveHour?.remainingPct;
         const p7 = primary.weekly?.remainingPct;
-        const overall = worstHealth(resolveHealth(primary.fiveHour), resolveHealth(primary.weekly));
+        const overall = worstHealth(resolveHealth(primary.fiveHour, colorMode), resolveHealth(primary.weekly, colorMode));
         t5.textContent = '5h ' + (p5 ?? '--') + '%';
         t7.textContent = '7d ' + (p7 ?? '--') + '%';
         const frac = p5 != null ? Math.max(0, Math.min(1, p5 / 100)) : 0;
@@ -1158,6 +1211,13 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
               </div>
             </div>
             <div class="ap-row">
+              <div class="ap-row-head"><span>\${esc(t.colorModeLabel)}</span><span>\${esc(colorMode === 'remaining' ? t.colorModeRemainingHint : t.colorModePaceHint)}</span></div>
+              <div class="lang-seg">
+                <button type="button" class="lang-opt \${colorMode === 'pace' ? 'active' : ''}" data-set-color-mode="pace">\${esc(t.colorModePace)}</button>
+                <button type="button" class="lang-opt \${colorMode === 'remaining' ? 'active' : ''}" data-set-color-mode="remaining">\${esc(t.colorModeRemaining)}</button>
+              </div>
+            </div>
+            <div class="ap-row">
               <div class="ap-row-head"><span>\${esc(t.bgColorLabel)}</span><span>\${esc(prefs.customBg || t.followHost)}</span></div>
               <div class="swatches">
                 \${swatchesHtml}
@@ -1199,8 +1259,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
       if (primary) {
         const w7 = primary.weekly || {};
         const w5 = primary.fiveHour || {};
-        const h7 = resolveHealth(w7);
-        const h5 = resolveHealth(w5);
+        const h7 = resolveHealth(w7, colorMode);
+        const h5 = resolveHealth(w5, colorMode);
         const overall = worstHealth(h5, h7);
         const activeLower = activeModelName.toLowerCase();
         const chipsHtml = (primary.models || [])
@@ -1268,8 +1328,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
               .map((pool) => {
                 const p7 = pool.weekly?.remainingPct ?? 0;
                 const p5 = pool.fiveHour?.remainingPct ?? 0;
-                const h7 = resolveHealth(pool.weekly);
-                const h5 = resolveHealth(pool.fiveHour);
+                const h7 = resolveHealth(pool.weekly, colorMode);
+                const h5 = resolveHealth(pool.fiveHour, colorMode);
                 const ov = worstHealth(h5, h7);
                 const mChips = (pool.models || [])
                   .map((m) => '<span class="chip">' + esc(typeof m === 'string' ? m : m.name) + '</span>')
@@ -1355,7 +1415,8 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
             render(currentPayload, false);
           } else if (act === 'reset-prefs') {
             const keepLang = prefs.lang;
-            prefs = { ...DEFAULT_PREFS, lang: keepLang };
+            const keepColorMode = prefs.colorMode;
+            prefs = { ...DEFAULT_PREFS, lang: keepLang, colorMode: keepColorMode };
             savePrefs(prefs);
             applyAppearanceTokens();
             applyPositions();
@@ -1376,6 +1437,13 @@ export function buildInAppHudScript({ sidecarOrigin = 'http://127.0.0.1:4733' } 
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           setLang(b.dataset.setLang);
+        });
+      });
+
+      board.querySelectorAll('[data-set-color-mode]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setColorMode(b.dataset.setColorMode);
         });
       });
 

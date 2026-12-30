@@ -19,11 +19,16 @@ const DEFAULT_SETTINGS = {
   refreshIntervalSec: 300,
   agyDataDir: process.env.T3_QP_AGY_DATA_DIR || '',
   quotaDemoPreview: false,
-  language: 'en'
+  language: 'en',
+  colorMode: 'pace'
 };
 
 function normalizeLang(v, fallback = 'en') {
   return v === 'zh' ? 'zh' : v === 'en' ? 'en' : fallback;
+}
+
+function normalizeColorMode(v, fallback = 'pace') {
+  return v === 'remaining' ? 'remaining' : v === 'pace' ? 'pace' : fallback;
 }
 
 function loadSettings() {
@@ -34,7 +39,8 @@ function loadSettings() {
         ...DEFAULT_SETTINGS,
         ...parsed,
         refreshIntervalSec: Math.max(120, Math.min(1800, Number(parsed?.refreshIntervalSec) || 300)),
-        language: normalizeLang(parsed?.language, DEFAULT_SETTINGS.language)
+        language: normalizeLang(parsed?.language, DEFAULT_SETTINGS.language),
+        colorMode: normalizeColorMode(parsed?.colorMode, DEFAULT_SETTINGS.colorMode)
       };
     }
   } catch {
@@ -56,7 +62,8 @@ function saveSettings(patch) {
       typeof patch?.quotaDemoPreview === 'boolean'
         ? patch.quotaDemoPreview
         : current.quotaDemoPreview,
-    language: normalizeLang(patch?.language, current.language)
+    language: normalizeLang(patch?.language, current.language),
+    colorMode: normalizeColorMode(patch?.colorMode, current.colorMode)
   };
   fs.mkdirSync(STATE_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2), 'utf8');
@@ -298,6 +305,11 @@ export function createAppServer({
           quotaAdapter.invalidate();
         } else if (msg.type === 'setLang' && (msg.lang === 'en' || msg.lang === 'zh')) {
           settings = saveSettings({ language: msg.lang });
+        } else if (
+          msg.type === 'setColorMode' &&
+          (msg.colorMode === 'pace' || msg.colorMode === 'remaining')
+        ) {
+          settings = saveSettings({ colorMode: msg.colorMode });
         } else if (msg.type === 'openFull') {
           openExternalUrl(origin);
         }

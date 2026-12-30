@@ -14,6 +14,10 @@ test('buildInAppHudScript generates syntactically valid bilingual JavaScript def
   assert.ok(code.includes('qb-resize-bar'));
   assert.ok(code.includes('resize-grip'));
   assert.ok(code.includes("lang: 'en'"));
+  assert.ok(code.includes("colorMode: 'pace'"));
+  assert.ok(code.includes("type: 'setColorMode'"));
+  assert.ok(code.includes('pct >= 70'));
+  assert.ok(code.includes('pct >= 40'));
   assert.ok(code.includes('Model Quota Board'));
   assert.ok(code.includes('模型额度看板'));
   assert.ok(code.includes("type: 'setLang'"));
@@ -228,11 +232,20 @@ test('CdpHudBridge attaches to mock CDP target, injects HUD, pushes payload, and
         params: { name: '__t3qpBridge', payload: JSON.stringify({ type: 'setLang', lang: 'zh' }) }
       })
     );
+    sendWsTextFrame(
+      wsSocket,
+      JSON.stringify({
+        method: 'Runtime.bindingCalled',
+        params: { name: '__t3qpBridge', payload: JSON.stringify({ type: 'setColorMode', colorMode: 'remaining' }) }
+      })
+    );
     await new Promise((r) => setTimeout(r, 100));
-    assert.equal(receivedActions.length, 2);
+    assert.equal(receivedActions.length, 3);
     assert.equal(receivedActions[0].type, 'toggleDemo');
     assert.equal(receivedActions[1].type, 'setLang');
     assert.equal(receivedActions[1].lang, 'zh');
+    assert.equal(receivedActions[2].type, 'setColorMode');
+    assert.equal(receivedActions[2].colorMode, 'remaining');
   } finally {
     bridge.stop();
     try { wsSocket?.destroy(); } catch {}

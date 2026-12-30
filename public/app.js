@@ -8,6 +8,7 @@ if (!('commandForElement' in HTMLButtonElement.prototype)) {
 const TOP_RING_C = 2 * Math.PI * 8.5;
 const MINI_RING_C = 2 * Math.PI * 6.4;
 const LANG_KEY = 't3qp-lang';
+const COLOR_MODE_KEY = 't3qp-color-mode';
 const params = new URLSearchParams(window.location.search);
 
 const I18N = {
@@ -32,6 +33,9 @@ const I18N = {
     closeAria: 'Close',
     settingsHeading: 'Settings & Data Source',
     languageLabel: 'Language / 界面语言',
+    colorModeLabel: 'Color Rule (Green / Yellow / Red)',
+    colorModePace: 'Burn Pace',
+    colorModeRemaining: 'Remaining (70% / 40%)',
     refreshIntervalLabel: 'Auto-refresh interval (seconds, minimum 120s to avoid rate limits)',
     agyDirLabelHtml: 'Custom <code>ANTIGRAVITY_DATA_DIR</code> (leave blank for global agy login)',
     agyDirPlaceholder: 'Usually blank; run `agy login` in terminal',
@@ -73,6 +77,9 @@ const I18N = {
     legendSafe: 'Healthy',
     legendWarn: 'Warning',
     legendDanger: 'Danger',
+    legendRemainingSafe: '70–100%',
+    legendRemainingWarn: '40–69%',
+    legendRemainingDanger: '0–39%',
     metaUpdated: 'Last Updated',
     metaNextRefresh: 'Next Auto-Refresh',
     metaActiveReset: 'Active Quota Reset',
@@ -86,7 +93,9 @@ const I18N = {
     toastRefreshed: 'Refreshed',
     toastRefreshFailed: 'Refresh failed: ',
     toastSaved: 'Settings saved',
-    toastLangSwitched: 'Language set to English'
+    toastLangSwitched: 'Language set to English',
+    toastColorModePace: 'Color rule: Burn pace',
+    toastColorModeRemaining: 'Color rule: Remaining quota (70% / 40%)'
   },
   zh: {
     pageTitle: '模型额度看板 · T3 Quota Pulse',
@@ -109,6 +118,9 @@ const I18N = {
     closeAria: '关闭',
     settingsHeading: '刷新与数据源设置',
     languageLabel: '界面语言 / Language',
+    colorModeLabel: '颜色分级规则（绿 / 黄 / 红）',
+    colorModePace: '按使用速度',
+    colorModeRemaining: '按剩余额度（70% / 40%）',
     refreshIntervalLabel: '低频自动刷新间隔（秒，最低 120 秒防高频轮询风控）',
     agyDirLabelHtml: '自定义 <code>ANTIGRAVITY_DATA_DIR</code>（留空使用全局 agy 登录态）',
     agyDirPlaceholder: '一般留空，直接在终端执行 agy login',
@@ -150,6 +162,9 @@ const I18N = {
     legendSafe: '安全',
     legendWarn: '轻微不健康',
     legendDanger: '危险',
+    legendRemainingSafe: '70–100%',
+    legendRemainingWarn: '40–69%',
+    legendRemainingDanger: '0–39%',
     metaUpdated: '数据更新时间',
     metaNextRefresh: '下次自动刷新',
     metaActiveReset: '当前额度重置',
@@ -163,7 +178,9 @@ const I18N = {
     toastRefreshed: '已刷新',
     toastRefreshFailed: '刷新失败: ',
     toastSaved: '设置已保存',
-    toastLangSwitched: '已切换为中文'
+    toastLangSwitched: '已切换为中文',
+    toastColorModePace: '已切换为：按使用速度区分颜色',
+    toastColorModeRemaining: '已切换为：按剩余额度（70% / 40%）区分颜色'
   }
 };
 
@@ -176,12 +193,26 @@ function getStoredLang() {
   }
 }
 
+function getStoredColorMode() {
+  try {
+    const v = localStorage.getItem(COLOR_MODE_KEY);
+    return v === 'remaining' ? 'remaining' : v === 'pace' ? 'pace' : null;
+  } catch {
+    return null;
+  }
+}
+
 const initialStoredLang = getStoredLang();
+const initialStoredColorMode = getStoredColorMode();
 const state = {
   lang: initialStoredLang || 'en',
   hasStoredLang: initialStoredLang !== null,
   lastServerLang: null,
   langChangedAt: 0,
+  colorMode: initialStoredColorMode || 'pace',
+  hasStoredColorMode: initialStoredColorMode !== null,
+  lastServerColorMode: null,
+  colorModeChangedAt: 0,
   data: null,
   nextRefreshMs: null,
   barMode: params.get('mode') === 'bar',
@@ -260,10 +291,16 @@ function getStatusMsg(quota, lang = state.lang) {
   return quota.statusMessage || t.authFallback;
 }
 
-function resolveHealth(win) {
+function resolveHealth(win, colorMode = state.colorMode) {
+  const pct = win?.remainingPct;
+  if (colorMode === 'remaining') {
+    if (pct === null || pct === undefined) return 'unknown';
+    if (pct >= 70) return 'safe';
+    if (pct >= 40) return 'warn';
+    return 'danger';
+  }
   const h = win?.healthLevel;
   if (h === 'safe' || h === 'warn' || h === 'danger') return h;
-  const pct = win?.remainingPct;
   if (pct === null || pct === undefined) return 'unknown';
   if (pct <= 15) return 'danger';
   if (pct <= 35) return 'warn';
@@ -322,6 +359,9 @@ function applyLangDom() {
   document.querySelectorAll('[data-lang-set]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.langSet === state.lang);
   });
+  document.querySelectorAll('[data-color-mode-set]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.colorModeSet === state.colorMode);
+  });
 
   if (!state.data) {
     const badge = document.getElementById('top-plan-badge');
@@ -356,6 +396,35 @@ async function setLanguage(next, { syncServer = true, notify = false } = {}) {
   }
 }
 
+async function setColorMode(next, { syncServer = true, notify = false } = {}) {
+  const normalized = next === 'remaining' ? 'remaining' : 'pace';
+  state.colorMode = normalized;
+  state.hasStoredColorMode = true;
+  state.lastServerColorMode = normalized;
+  state.colorModeChangedAt = Date.now();
+  try { localStorage.setItem(COLOR_MODE_KEY, normalized); } catch {}
+  if (state.data) {
+    state.data = {
+      ...state.data,
+      settings: { ...(state.data.settings || {}), colorMode: normalized }
+    };
+  }
+  applyLangDom();
+  if (state.data) renderAll(state.data, { fromServer: false });
+  if (notify) {
+    showToast(normalized === 'remaining' ? T().toastColorModeRemaining : T().toastColorModePace);
+  }
+  if (syncServer) {
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ colorMode: normalized })
+      });
+    } catch {}
+  }
+}
+
 // Theme sync
 const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
 function getStoredTheme() {
@@ -383,6 +452,13 @@ window.addEventListener('storage', (e) => {
     const next = getStoredLang() || 'en';
     state.lang = next;
     state.lastServerLang = next;
+    applyLangDom();
+    if (state.data) renderAll(state.data, { fromServer: false });
+  }
+  if (e.key === COLOR_MODE_KEY) {
+    const next = getStoredColorMode() || 'pace';
+    state.colorMode = next;
+    state.lastServerColorMode = next;
     applyLangDom();
     if (state.data) renderAll(state.data, { fromServer: false });
   }
@@ -683,13 +759,14 @@ function buildBoardMarkup(data) {
       `
       : '';
 
+  const isRemainingMode = state.colorMode === 'remaining';
   const legendStrip = `
     <div class="legend-strip">
-      <span>${esc(t.legendTitle)}</span>
+      <span>${esc(t.legendTitle)} (${esc(isRemainingMode ? t.colorModeRemaining : t.colorModePace)})</span>
       <span class="legend-dots">
-        <span class="l-dot"><i style="background:var(--c-safe)"></i>${esc(t.legendSafe)}</span>
-        <span class="l-dot"><i style="background:var(--c-warn)"></i>${esc(t.legendWarn)}</span>
-        <span class="l-dot"><i style="background:var(--c-danger)"></i>${esc(t.legendDanger)}</span>
+        <span class="l-dot"><i style="background:var(--c-safe)"></i>${esc(isRemainingMode ? t.legendRemainingSafe : t.legendSafe)}</span>
+        <span class="l-dot"><i style="background:var(--c-warn)"></i>${esc(isRemainingMode ? t.legendRemainingWarn : t.legendWarn)}</span>
+        <span class="l-dot"><i style="background:var(--c-danger)"></i>${esc(isRemainingMode ? t.legendRemainingDanger : t.legendDanger)}</span>
       </span>
     </div>
   `;
@@ -749,6 +826,20 @@ function renderAll(data, { fromServer = true } = {}) {
       applyLangDom();
     }
     state.lastServerLang = srvLang;
+  }
+  const srvColorMode = data?.settings?.colorMode;
+  if (
+    fromServer &&
+    (srvColorMode === 'pace' || srvColorMode === 'remaining') &&
+    srvColorMode !== state.lastServerColorMode &&
+    Date.now() - state.colorModeChangedAt > 2000
+  ) {
+    if (state.lastServerColorMode !== null || !state.hasStoredColorMode) {
+      state.colorMode = srvColorMode;
+      try { localStorage.setItem(COLOR_MODE_KEY, srvColorMode); } catch {}
+      applyLangDom();
+    }
+    state.lastServerColorMode = srvColorMode;
   }
 
   const t = T();
@@ -855,6 +946,11 @@ document.querySelectorAll('[data-lang-set]').forEach((btn) => {
     setLanguage(btn.dataset.langSet, { syncServer: true, notify: true });
   });
 });
+document.querySelectorAll('[data-color-mode-set]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setColorMode(btn.dataset.colorModeSet, { syncServer: true, notify: true });
+  });
+});
 
 document.getElementById('btn-mode-bar').addEventListener('click', toggleBarMode);
 document.getElementById('btn-refresh').addEventListener('click', () => fetchQuota({ force: true, notify: true }));
@@ -901,7 +997,8 @@ document.getElementById('settings-form').addEventListener('submit', async (e) =>
       refreshIntervalSec: Number(document.getElementById('input-refresh-sec').value) || 300,
       agyDataDir: document.getElementById('input-agy-dir').value.trim(),
       quotaDemoPreview: document.getElementById('input-demo').checked,
-      language: state.lang
+      language: state.lang,
+      colorMode: state.colorMode
     },
     T().toastSaved
   );
